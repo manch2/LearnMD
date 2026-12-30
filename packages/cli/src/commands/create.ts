@@ -1,8 +1,15 @@
 ﻿import chalk from 'chalk';
 import { mkdir, writeFile, readFile } from 'fs/promises';
-import { join } from 'path';
+import { basename, dirname, join } from 'path';
 import { createRequire } from 'module';
 import { intro, text, isCancel, cancel, outro } from '@clack/prompts';
+import {
+  agentsGuide,
+  sampleFiles,
+  siteText,
+  TEMPLATE_LANGUAGES,
+  type TemplateLanguage,
+} from '../templates/project.js';
 
 const require = createRequire(import.meta.url);
 const pkg = require('../../package.json');
@@ -16,6 +23,14 @@ interface CreateOptions {
 
 export async function createCommand(name?: string, options?: CreateOptions) {
   const isNonInteractive = options?.nonInteractive;
+  const language = (options?.language ?? 'en').toLowerCase() as TemplateLanguage;
+  if (!TEMPLATE_LANGUAGES.includes(language)) {
+    console.error(
+      chalk.red(`Unsupported language "${language}". The template and interface are available in: ${TEMPLATE_LANGUAGES.join(', ')}.`)
+    );
+    process.exitCode = 1;
+    return;
+  }
   if (!isNonInteractive) {
     intro(chalk.bgBlue(' Create LearnMD Project '));
   }
@@ -33,8 +48,8 @@ export async function createCommand(name?: string, options?: CreateOptions) {
 
   try {
     await mkdir(projectName, { recursive: true });
-    await createBasicStructure(projectName);
-    await updatePackageJson(projectName, projectName, isInWorkspace);
+    await createBasicStructure(projectName, language);
+    await updatePackageJson(projectName, basename(projectName), isInWorkspace);
     await createEssentialFiles(projectName, isInWorkspace);
 
     if (!isNonInteractive) {
@@ -84,70 +99,29 @@ async function askForProjectName(): Promise<string | undefined> {
   return result as string;
 }
 
-async function createBasicStructure(projectPath: string) {
+async function createBasicStructure(projectPath: string, language: TemplateLanguage) {
   const dirs = ['courses/demo-course/lessons', 'public', 'src'];
 
   for (const dir of dirs) {
     await mkdir(join(projectPath, dir), { recursive: true });
   }
 
-  await writeFile(join(projectPath, 'index.html'), getIndexHtml());
+  await writeFile(join(projectPath, 'index.html'), getIndexHtml(language));
+  await writeFile(join(projectPath, 'public/favicon.svg'), FAVICON);
   await writeFile(join(projectPath, 'src/main.tsx'), getMainTsx());
   await writeFile(join(projectPath, 'src/App.tsx'), getAppTsx());
   await writeFile(join(projectPath, 'src/index.css'), getIndexCss());
   await writeFile(join(projectPath, 'vite.config.ts'), getViteConfig());
   await writeFile(join(projectPath, 'tsconfig.json'), getTsConfig());
   await writeFile(join(projectPath, 'tsconfig.node.json'), getTsNodeConfig());
-  await writeFile(join(projectPath, 'learnmd.config.ts'), getLearnMdConfig());
+  await writeFile(join(projectPath, 'learnmd.config.ts'), getLearnMdConfig(language));
   await writeFile(join(projectPath, '.gitignore'), getGitIgnore());
+  await writeFile(join(projectPath, 'AGENTS.md'), agentsGuide(language));
 
-  await writeFile(join(projectPath, 'courses/demo-course/learnmd.json'), getCourseConfig('Demo Course'));
-
-  await writeFile(
-    join(projectPath, 'courses/demo-course/overview.mdx'),
-    `---
-title: Demo Course Overview
----
-
-<Title i18n="title">
-  <en>Welcome to Demo Course!</en>
-  <es>¡Bienvenido a Demo Course!</es>
-</Title>
-
-<Paragraph i18n="intro">
-  <en>
-    This is the overview page. Configure your course description and welcome message here.
-  </en>
-  <es>
-    Esta es la página de descripción general. Configura la descripción de tu curso y el mensaje de bienvenida aquí.
-  </es>
-</Paragraph>
-`
-  );
-
-  await writeFile(
-    join(projectPath, 'home.mdx'),
-    `---
-title: Home
----
-
-<Title i18n="title">
-  <en>Welcome to LearnMD!</en>
-  <es>¡Bienvenido a LearnMD!</es>
-</Title>
-
-<Paragraph i18n="intro">
-  <en>
-    This is the default home page for your LearnMD project. You can customize this page or remove it.
-  </en>
-  <es>
-    Esta es la página de inicio predeterminada para tu proyecto LearnMD. Puedes personalizar esta página o eliminarla.
-  </es>
-</Paragraph>
-`
-  );
-
-  await writeFile(join(projectPath, 'courses/demo-course/lessons/.gitkeep'), '');
+  for (const [path, content] of Object.entries(sampleFiles(language))) {
+    await mkdir(join(projectPath, dirname(path)), { recursive: true });
+    await writeFile(join(projectPath, path), content);
+  }
 }
 
 export function getCourseConfig(courseName: string): string {
@@ -177,14 +151,17 @@ async function createEssentialFiles(projectPath: string, _isInWorkspace: boolean
   await writeFile(join(projectPath, '.npmrc'), 'auto-install-peers=true\n');
 }
 
-function getIndexHtml(): string {
+const FAVICON = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="6" fill="#3b82f6"/><path d="M8 9h7v14H8zm9 0h7v14h-7z" fill="#fff"/></svg>
+`;
+
+function getIndexHtml(language: TemplateLanguage): string {
   return `<!DOCTYPE html>
-<html lang="en">
+<html lang="${language}">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/vite.svg" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>LearnMD Course</title>
+    <title>${siteText(language).title}</title>
   </head>
   <body>
     <div id="root"></div>
@@ -218,28 +195,16 @@ import {
   ProfileViewer,
   MainLayout,
   Header,
-  Callout,
-  Quiz,
-  VideoEmbed,
-  Progress,
-  LanguageSwitcher,
-  Paragraph,
-  Title,
   ContentPage,
+  LearnMDRouter,
+  GuardedPage,
+  defaultMDXComponents,
 } from '@learnmd/default-theme';
-import { BrowserRouter, Routes, Route } from 'react-router-dom';
+import { Routes, Route } from 'react-router-dom';
 import { MDXProvider } from '@mdx-js/react';
 import config from '../learnmd.config';
 
-const components = {
-  Callout,
-  Quiz,
-  VideoEmbed,
-  Progress,
-  LanguageSwitcher,
-  Paragraph,
-  Title,
-};
+const components = defaultMDXComponents;
 
 const lessonModules = import.meta.glob('../courses/*/lessons/*.mdx', { eager: true });
 const allLessons = Object.entries(lessonModules).map(([path, mod]) => {
@@ -261,6 +226,11 @@ const coursesConfig = Object.entries(courseConfigsRaw).reduce((acc, [path, mod])
   return acc;
 }, {} as Record<string, any>);
 
+const overviewModules = import.meta.glob('../courses/*/overview.mdx', { eager: true });
+const overviews = Object.fromEntries(
+  Object.entries(overviewModules).map(([path, mod]) => [path.split('/')[2], (mod as any).default as React.ComponentType])
+);
+
 const homeModule = import.meta.glob('../home.mdx', { eager: true });
 const HomeComponent = Object.values(homeModule)[0]
   ? (Object.values(homeModule)[0] as any).default
@@ -272,27 +242,28 @@ function App() {
   return (
     <LearnMDProvider config={config}>
       <MDXProvider components={components}>
-        <BrowserRouter basename={import.meta.env.BASE_URL}>
+        <LearnMDRouter basename={import.meta.env.BASE_URL}>
           <Routes>
-            <Route path="/" element={<CatalogViewer courses={allLessons} HomeComponent={HomeComponent} />} />
+            <Route
+              path="/"
+              element={<CatalogViewer courses={allLessons} coursesConfig={coursesConfig} HomeComponent={HomeComponent} />}
+            />
             <Route
               path="/profile"
               element={
-                <MainLayout title="Profile">
-                  <Header title="User Profile" />
-                  <ProfileViewer />
+                <MainLayout>
+                  <Header />
+                  <ProfileViewer courses={allLessons} coursesConfig={coursesConfig} />
                 </MainLayout>
               }
             />
             <Route
               path="/courses/:courseId/*"
-              element={<CourseViewer allLessons={allLessons} coursesConfig={coursesConfig} />}
+              element={<CourseViewer allLessons={allLessons} coursesConfig={coursesConfig} overviews={overviews} />}
             />
 
             {config.customPages?.map((page, idx) => {
-              const modKey = 
-                '../' + page.componentPath;
-              const mod = pageModules[modKey];
+              const mod = pageModules['../' + page.componentPath];
               const Component = mod ? (mod as any).default : () => <div>Page not found</div>;
               return (
                 <Route
@@ -302,7 +273,9 @@ function App() {
                     <MainLayout>
                       <Header />
                       <ContentPage>
-                        <Component />
+                        <GuardedPage path={page.path}>
+                          <Component />
+                        </GuardedPage>
                       </ContentPage>
                     </MainLayout>
                   }
@@ -310,7 +283,7 @@ function App() {
               );
             })}
           </Routes>
-        </BrowserRouter>
+        </LearnMDRouter>
       </MDXProvider>
     </LearnMDProvider>
   );
@@ -337,7 +310,6 @@ body {
 function getViteConfig(): string {
   return `import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
-import { resolve } from 'path';
 
 export default defineConfig(async () => {
   const [{ default: mdx }, { default: remarkGfm }, { default: remarkFrontmatter }, { default: remarkMdxFrontmatter }] =
@@ -360,10 +332,7 @@ export default defineConfig(async () => {
       react(),
     ],
     resolve: {
-      alias: {
-        '@': resolve(__dirname, './src'),
-      },
-      dedupe: ['react', 'react-dom', '@learnmd/core'],
+      dedupe: ['react', 'react-dom', 'react-router-dom', '@mdx-js/react', '@learnmd/core'],
     },
   };
 });
@@ -387,11 +356,7 @@ function getTsConfig(): string {
     "strict": true,
     "noUnusedLocals": true,
     "noUnusedParameters": true,
-    "noFallthroughCasesInSwitch": true,
-    "baseUrl": ".",
-    "paths": {
-      "@/*": ["./src/*"]
-    }
+    "noFallthroughCasesInSwitch": true
   },
   "include": ["src"],
   "references": [{ "path": "./tsconfig.node.json" }]
@@ -444,6 +409,7 @@ async function updatePackageJson(projectPath: string, name: string, isInWorkspac
     'remark-mdx-frontmatter': '^4.0.0',
     typescript: '^5.4.0',
     vite: '^5.1.0',
+    '@learnmd/cli': isInWorkspace ? 'workspace:*' : '^' + version,
     '@learnmd/core': isInWorkspace ? 'workspace:*' : '^' + version,
     '@learnmd/default-theme': isInWorkspace ? 'workspace:*' : '^' + version,
   };
@@ -456,7 +422,7 @@ async function updatePackageJson(projectPath: string, name: string, isInWorkspac
     scripts: {
       dev: 'vite',
       build: 'vite build',
-      preview: 'vite preview',
+      validate: 'learnmd validate',
     },
     dependencies,
     devDependencies,
@@ -465,14 +431,14 @@ async function updatePackageJson(projectPath: string, name: string, isInWorkspac
   await writeFile(join(projectPath, 'package.json'), JSON.stringify(packageJson, null, 2));
 }
 
-function getLearnMdConfig(): string {
+function getLearnMdConfig(language: TemplateLanguage): string {
   return `import { defineConfig } from '@learnmd/core';
 
 export default defineConfig({
-  title: 'LearnMD Course',
-  description: 'An interactive course built with LearnMD',
-  defaultLanguage: 'en',
-  availableLanguages: ['en', 'es'],
+  title: '${siteText(language).title}',
+  description: '${siteText(language).description}',
+  defaultLanguage: '${language}',
+  availableLanguages: ['${language}'],
   theme: {
     primaryColor: '#3b82f6',
     secondaryColor: '#14b8a6',

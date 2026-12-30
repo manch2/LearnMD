@@ -47,7 +47,7 @@ describe('createCommand', () => {
       ([path]) => path === join(projectName, 'src/App.tsx')
     );
     expect(appFileCall?.[1]).toContain('ContentPage');
-    expect(appFileCall?.[1]).toContain('BrowserRouter basename={import.meta.env.BASE_URL}');
+    expect(appFileCall?.[1]).toContain('<LearnMDRouter basename={import.meta.env.BASE_URL}>');
     expect(appFileCall?.[1]).toContain('<MDXProvider components={components}>');
 
     const cssFileCall = vi.mocked(writeFile).mock.calls.find(

@@ -2,6 +2,7 @@
 import { writeFile, mkdir, readFile } from 'fs/promises';
 import { join } from 'path';
 import { intro, text, select, isCancel, cancel, outro } from '@clack/prompts';
+import { markScaffolded } from '../lib/plan.js';
 
 async function checkIfInLearnMDWorkspace(): Promise<boolean> {
   try {
@@ -248,6 +249,7 @@ duration: '10 minutes'
   try {
     await mkdir(join(process.cwd(), 'courses', courseSlug, 'lessons'), { recursive: true });
     await writeFile(filePath, content);
+    await markScaffolded(process.cwd(), courseSlug, slug, title);
     console.log(chalk.gray(`  Created lesson: courses/${courseSlug}/lessons/${slug}.mdx`));
   } catch (error) {
     console.error(chalk.red('Failed to create lesson. Ensure you have permissions.'));

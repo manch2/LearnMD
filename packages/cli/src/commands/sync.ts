@@ -1,6 +1,8 @@
 import chalk from 'chalk';
-import { readdir, readFile, writeFile } from 'fs/promises';
+import { readdir } from 'fs/promises';
 import { join } from 'path';
+import { normalizePlan } from '@learnmd/core';
+import { configLessons, listLessonSlugs, orderLessons, readCourseConfig, writeCourseConfig } from '../lib/course.js';
 
 export interface SyncOptions {
   course?: string;
@@ -16,23 +18,21 @@ export async function syncCommand(courseSlug: string, options?: SyncOptions) {
     console.log(`Syncing lessons for course: ${courseSlug}`);
   }
 
-  const courseDir = join(process.cwd(), 'courses', courseSlug);
-  const lessonsDir = join(courseDir, 'lessons');
-  const configPath = join(courseDir, 'learnmd.json');
+  const root = process.cwd();
 
   try {
-    // Read MDX files
-    const files = await readdir(lessonsDir);
-    const mdxFiles = files.filter(f => f.endsWith('.mdx'));
-    const slugs = mdxFiles.map(f => f.replace(/\.mdx$/, ''));
+    // Fails when the course has no lessons folder
+    await readdir(join(root, 'courses', courseSlug, 'lessons'));
+    const files = await listLessonSlugs(root, courseSlug);
 
-    // Update learnmd.json
-    const configContent = await readFile(configPath, 'utf-8');
-    const config = JSON.parse(configContent);
-    
+    // Update learnmd.json, keeping the planned or existing order
+    const config = await readCourseConfig(root, courseSlug);
+    if (!config) throw new Error(`courses/${courseSlug}/learnmd.json not found`);
+
+    const slugs = orderLessons(normalizePlan(config.plan), configLessons(config), files);
     config.lessons = slugs;
-    
-    await writeFile(configPath, JSON.stringify(config, null, 2));
+
+    await writeCourseConfig(root, courseSlug, config);
 
     if (!isNonInteractive) {
       console.log(chalk.green(`✅ Synced ${slugs.length} lessons to ${courseSlug}/learnmd.json`));
