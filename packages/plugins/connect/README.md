@@ -45,12 +45,18 @@ The backend must allow the site's origin in CORS with credentials and the
 - **Outbox.** Events and attempts are kept in storage (at most 500, oldest dropped) and
   sent in order. They are kept on network errors, 401, 408, 429 and 5xx, and dropped on
   other 4xx. Failures are retried with a growing delay and when the browser comes back online.
+- **Outages.** A signed-in user with something unsent is told once that progress is kept in
+  the browser, and again when it has all arrived, even if the page was reloaded meanwhile.
+  Anonymous visitors are not told.
+- **Course completion.** The `course.completed` event id is built from the course and the
+  completion day, so two devices reporting it are stored once per user.
 - **Attempts.** Before a quiz the backend is asked how many are left, minus those still
   queued. If it cannot be reached, the last known number applies; if none is known, the
   quiz is allowed and the attempt queued.
 - **Guards.** No matching rule means allowed. If the backend cannot be reached, protected
   routes are denied as `unavailable`. Decisions are cached for 30 seconds.
-  `HOOKS.ACCESS_CHANGED` is emitted when answers may differ.
+  `HOOKS.ACCESS_CHANGED` is emitted only when answers may differ: the session or user
+  changed, or a route was denied as unavailable and the backend is back.
 - **Screens.** `HOOKS.DATA_CHANGED` is emitted when stored data is replaced from outside the
   page: a pull that changed something, sign in, sign out or a change of user.
 - **Header.** Sign in, user name and sign out in the `header:actions` slot. The session's
@@ -61,6 +67,11 @@ The backend must allow the site's origin in CORS with credentials and the
 - Progress made **before anyone signs in** is merged into the **first user who signs in**
   and stops being anonymous. This also applies after a sign out: what is done while
   signed out goes to whoever signs in next.
+- **The exception** is what an already open page reports by itself. From a sign out (in any
+  tab) until the page is reloaded or somebody signs in, `course.started` and
+  `lesson.started` without a user are not queued: they usually come from screens of the
+  previous user rendering again. Completions, quiz results and attempts are deliberate, so
+  they are kept for the next user. Entries still without a user at sign out are discarded.
 - The usual storage keys hold the current user's data. Another user's data and queue are
   parked under their id and restored when they return. This separates users; it does not
   hide data from someone with access to the browser.

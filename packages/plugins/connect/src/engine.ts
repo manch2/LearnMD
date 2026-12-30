@@ -42,6 +42,7 @@ const SYNC_DELAY_MS = 20;
 const FIRST_RETRY_MS = 1_000;
 const MAX_RETRY_MS = 5 * 60_000;
 const EVENT_BATCH = 20;
+const OUTAGE = 'connect:outage'; // Set while the user has been told about an outage.
 const CONFLICT_ROUNDS = 3;
 
 export interface QuizRef {
@@ -90,7 +91,9 @@ export class Engine {
   private offline = false;
   private expiredNotified = false;
   private rejected = false; // A request answered 401; send nothing until the next attempt.
-  private unreachable = false;
+  private deniedUnavailable = false; // A guard said no only because the backend did not answer.
+  private announcing = false;
+  private departed = false; // Somebody signed out during this page load.
   private started = false;
   private disposed = false;
   private removeListeners: (() => void) | null = null;
@@ -116,6 +119,7 @@ export class Engine {
       const storage = (event: StorageEvent) => {
         // Another tab signed in or out.
         if (event.key?.endsWith('connect:owner')) {
+          if (event.newValue === null) this.departed = true;
           this.decisions.clear();
           this.pulled.clear();
           this.dataChanged();
@@ -204,11 +208,12 @@ export class Engine {
 
   private async runIdentify(refresh: boolean): Promise<boolean> {
     if (this.disposed || this.incompatible) return false;
+    const discovering = !this.discovery;
     if (!this.discovery) {
       const { status, body } = await this.http(ROUTES.discovery);
       const found = body as Discovery | null;
       if (!isOk(status) || !found?.contract || !Array.isArray(found.capabilities)) {
-        this.unreachable = true;
+        if (isTransient(status)) this.markOffline();
         return false;
       }
       if (!isCompatible(found.contract)) {
@@ -219,7 +224,9 @@ export class Engine {
       }
       this.discovery = found;
     }
-    if (!this.discovery.capabilities.includes('session')) return this.reached();
+    if (!this.discovery.capabilities.includes('session')) {
+      return refresh || discovering ? this.reached() : true; // Only when the backend did answer.
+    }
     if (!refresh && this.session && Date.now() - this.sessionAt < CACHE_MS) return true;
 
     const { status, body } = await this.http(ROUTES.session);
@@ -229,14 +236,13 @@ export class Engine {
       await this.applySession(session);
       return this.reached();
     }
-    if (isTransient(status)) this.offline = true;
-    this.unreachable = true;
+    if (isTransient(status)) this.markOffline();
     return false;
   }
 
   private reached(): boolean {
-    if (this.unreachable) {
-      this.unreachable = false;
+    if (this.deniedUnavailable) {
+      this.deniedUnavailable = false;
       this.accessChanged();
     }
     return true;
@@ -255,6 +261,8 @@ export class Engine {
   private async applySession(next: SessionResponse): Promise<void> {
     const before = this.session?.authenticated ? this.session.user.id : null;
     const after = next.authenticated ? next.user.id : null;
+    const first = this.session === null; // Guards asked until now waited for this answer.
+    if (next.authenticated) this.departed = false;
     let replaced = false;
     if (next.authenticated) {
       replaced = await this.withData(async () => {
@@ -276,7 +284,7 @@ export class Engine {
     if (replaced) this.dataChanged(); // Before ACCESS_CHANGED.
     if (before === after) return;
     this.rejected = false;
-    this.accessChanged();
+    if (!first) this.accessChanged();
     if (after !== null) void this.track(this.syncAndFlush());
   }
 
@@ -317,7 +325,14 @@ export class Engine {
       this.notify('error', 'logoutFailed');
       return;
     }
-    await this.withData(() => switchOwner(this.storage, null));
+    await this.withData(async () => {
+      this.departed = true;
+      await switchOwner(this.storage, null);
+      // Anything still without owner predates this sign out and is not for the next user.
+      for (const entry of await readOutbox(this.storage)) {
+        if (entry.owner === null) await this.storage.remove(entry.key);
+      }
+    });
     this.session = null;
     this.decisions.clear();
     this.pulled.clear();
@@ -356,6 +371,7 @@ export class Engine {
   requestSync(courseId: string): void {
     if (this.disposed || this.incompatible || this.options.progress === false) return;
     this.wanted.add(courseId);
+    if (this.offline) void this.track(this.announceOutage());
     if (this.scheduled.has(courseId)) return;
     this.scheduled.add(courseId);
     // A lesson completion is several writes in a row; send them together.
@@ -390,6 +406,7 @@ export class Engine {
     } finally {
       this.running.delete(courseId);
     }
+    await this.settled();
   }
 
   private async syncCourse(courseId: string, user: string | null): Promise<SyncResult> {
@@ -412,7 +429,10 @@ export class Engine {
         this.dataChanged(courseId);
         await this.emit(HOOKS.PROGRESS_UPDATE, merged.document);
       }
-      if (remote && stable(merged.document) === stable(remote)) return 'done';
+      if (remote && stable(merged.document) === stable(remote)) {
+        this.succeeded();
+        return 'done';
+      }
 
       const { status, body } = await this.http(route, {
         method: 'PUT',
@@ -455,7 +475,7 @@ export class Engine {
       return 'stop';
     }
     if (isTransient(status)) {
-      this.offline = true;
+      this.markOffline();
       return 'retry';
     }
     return 'done';
@@ -463,8 +483,42 @@ export class Engine {
 
   private succeeded(): void {
     this.retryDelay = FIRST_RETRY_MS;
-    if (!this.offline) return;
+  }
+
+  private markOffline(): void {
+    this.offline = true;
+    void this.track(this.announceOutage());
+  }
+
+  /** Whether the current user has work the backend has not received. */
+  private async hasUnsent(): Promise<boolean> {
+    if (this.wanted.size) return true;
+    const owner = await getOwner(this.storage);
+    return (await readOutbox(this.storage)).some((entry) => entry.owner === owner);
+  }
+
+  /** Once per outage, and only to somebody with something to send. */
+  private async announceOutage(): Promise<void> {
+    if (this.announcing || !this.offline || this.disposed) return;
+    this.announcing = true;
+    try {
+      const sessionless = this.discovery && !this.discovery.capabilities.includes('session');
+      if ((await getOwner(this.storage)) === null && !sessionless) return; // Anonymous visitor.
+      if (!(await this.hasUnsent()) || (await this.storage.get(OUTAGE))) return;
+      await this.storage.set(OUTAGE, true);
+      this.notify('info', 'offline');
+    } finally {
+      this.announcing = false;
+    }
+  }
+
+  /** "Back online" once everything has arrived, also after a reload during the outage. */
+  private async settled(): Promise<void> {
+    if (this.disposed || (!this.offline && !(await this.storage.get(OUTAGE)))) return;
+    if ((await this.sender()) === undefined || (await this.hasUnsent())) return;
+    if (!this.offline && !(await this.storage.get(OUTAGE))) return; // Announced meanwhile.
     this.offline = false;
+    await this.storage.remove(OUTAGE);
     this.notify('success', 'resynced');
   }
 
@@ -474,7 +528,16 @@ export class Engine {
     const capability = item.kind === 'event' ? 'events' : 'attempts';
     if (this.disposed || this.incompatible || this.options[capability] === false) return;
     if (this.discovery && !this.uses(capability)) return;
-    await enqueue(this.storage, await getOwner(this.storage), item);
+    const queued = await this.withData(async () => {
+      const owner = await getOwner(this.storage);
+      // Pages that were already open report being viewed again after a sign out.
+      const passive = item.kind === 'event' && (item.payload.type === 'course.started' || item.payload.type === 'lesson.started');
+      if (owner === null && this.departed && passive) return false;
+      await enqueue(this.storage, owner, item);
+      return true;
+    });
+    if (!queued) return;
+    if (this.offline) void this.track(this.announceOutage());
     void this.track(this.flush());
   }
 
@@ -502,7 +565,7 @@ export class Engine {
       if (user === undefined) return;
       const mine = (await readOutbox(this.storage)).filter((entry) => entry.owner === user);
       const head = mine[0];
-      if (!head) return;
+      if (!head) return this.settled();
       if (!this.uses(head.kind === 'event' ? 'events' : 'attempts')) {
         await this.storage.remove(head.key);
         continue;
@@ -586,7 +649,10 @@ export class Engine {
     if (!rules.length) return { allow: true };
     const unavailable: GuardDecision = { allow: false, reason: 'unavailable' };
     if (!(await this.identifyInTime()) || !this.discovery) {
-      if (!this.incompatible && !this.disposed) this.scheduleRetry();
+      if (!this.incompatible && !this.disposed) {
+        this.deniedUnavailable = true;
+        this.scheduleRetry();
+      }
       return unavailable;
     }
 
@@ -612,7 +678,8 @@ export class Engine {
     else if (isOk(status) && typeof (body as AccessResponse | null)?.allow === 'boolean') {
       decision = body as AccessResponse;
     } else {
-      this.unreachable = true;
+      this.deniedUnavailable = true;
+      if (isTransient(status)) this.markOffline();
       this.scheduleRetry();
       return unavailable;
     }

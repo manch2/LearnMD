@@ -41,7 +41,7 @@ export class ConnectPlugin extends BasePlugin {
       const off = ctx.registerHook(hook, (payload) => handle(payload as HookPayload));
       if (off) this.unsubscribers.push(off);
     };
-    const event = (type: EventType, payload: HookPayload, data?: Record<string, unknown>) => {
+    const event = (type: EventType, payload: HookPayload, data?: Record<string, unknown>, fixed?: Partial<LearningEvent>) => {
       const entry: LearningEvent = {
         id: createId(),
         type,
@@ -49,6 +49,7 @@ export class ConnectPlugin extends BasePlugin {
         occurredAt: new Date().toISOString(),
         ...(payload.lessonSlug && { lessonSlug: payload.lessonSlug }),
         ...(data && { data }),
+        ...fixed,
       };
       return engine.record({ kind: 'event', payload: entry });
     };
@@ -57,7 +58,13 @@ export class ConnectPlugin extends BasePlugin {
       engine.pull(payload.courseId);
       return event('course.started', payload);
     });
-    on(HOOKS.COURSE_COMPLETE, (payload) => event('course.completed', payload));
+    on(HOOKS.COURSE_COMPLETE, async (payload) => {
+      // Two devices may both report it: same id for a course and day, stored once per user.
+      const completedAt = (await engine.storage.getCourseProgress(payload.courseId))?.completedAt ?? Date.now();
+      const occurredAt = new Date(completedAt).toISOString();
+      const id = `course.completed:${payload.courseId}:${occurredAt.slice(0, 10)}`;
+      await event('course.completed', payload, undefined, { id, occurredAt });
+    });
     on(HOOKS.LESSON_START, (payload) => {
       engine.pull(payload.courseId);
       return event('lesson.started', payload);

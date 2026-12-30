@@ -178,7 +178,7 @@ describe('progress', () => {
     backend.state.down = false;
     await reconnect(idle);
     expect(serverLessons(backend)).toEqual(['intro']);
-    expect(noteIds()).toEqual(['connect:resynced']);
+    expect(noteIds()).toEqual(['connect:offline', 'connect:resynced']);
   });
 
   it('retries by itself with a growing delay', async () => {
@@ -464,9 +464,10 @@ describe('access changes', () => {
       expect(changed).toHaveBeenCalled();
     };
 
+    expect(await app.checkAccess(request)).toEqual({ allow: false, reason: 'unavailable' });
     backend.state.down = false;
     backend.state.user = null;
-    await expectChange(() => reconnect(idle)); // reachable again
+    await expectChange(() => reconnect(idle)); // reachable again after a denial
     await expectChange(async () => ((backend.state.user = { id: 'ana' }), reconnect(idle)));
     await expectChange(async () => ((backend.state.user = null), reconnect(idle))); // expired
     await expectChange(async () => ((backend.state.user = { id: 'ana' }), reconnect(idle)));
@@ -544,7 +545,7 @@ describe('data changes', () => {
     const app = createLearnMD({ plugins: [plugin], gamification: false });
     const seen = watch(app);
     await plugin.whenIdle();
-    expect(seen).toEqual(['access']);
+    expect(seen).toEqual([]);
 
     seen.length = 0;
     window.dispatchEvent(new StorageEvent('storage', { key: 'learnmd:connect:owner' }));
@@ -560,6 +561,239 @@ describe('data changes', () => {
     await idle();
     expect(await queued()).toHaveLength(0);
     expect(app.plugins.hasHook(HOOKS.LESSON_START)).toBe(false);
+  });
+});
+
+describe('outages', () => {
+  const lesson = { courseId: 'git', lessonSlug: 'intro' };
+
+  it('says so once, also across a reload, and says when everything arrived', async () => {
+    const backend = createBackend();
+    const first = await start(backend);
+    backend.state.down = true;
+    await first.app.completeLesson('git', 'intro');
+    await first.idle();
+    await first.app.completeLesson('git', 'merge');
+    await first.idle();
+    expect(noteIds()).toEqual(['connect:offline']);
+    first.plugin.onUnload();
+
+    notes = [];
+    const second = await start(backend); // Reload while still down.
+    await second.app.emit(HOOKS.LESSON_START, lesson);
+    await second.idle();
+    expect(noteIds()).toEqual([]);
+
+    backend.state.down = false;
+    await reconnect(second.idle);
+    expect(noteIds()).toEqual(['connect:resynced']);
+    expect(serverLessons(backend)).toEqual(['intro', 'merge']);
+  });
+
+  it('says it is back online when the page was reloaded during the outage', async () => {
+    const backend = createBackend();
+    (await start(backend)).plugin.onUnload();
+    backend.state.down = true;
+    const { app, idle } = await start(backend);
+    await app.completeLesson('git', 'intro');
+    await idle();
+    backend.state.down = false;
+    await reconnect(idle);
+    expect(noteIds()).toEqual(['connect:offline', 'connect:resynced']);
+  });
+
+  it('stays quiet for an anonymous visitor', async () => {
+    const { app, idle } = await start(createBackend({ down: true }));
+    await app.emit(HOOKS.LESSON_START, lesson);
+    await app.completeLesson('git', 'intro');
+    await idle();
+    expect(noteIds()).toEqual([]);
+  });
+
+  it('does not announce an access change on an ordinary recovery', async () => {
+    const backend = createBackend();
+    const { app, idle } = await start(backend, { guards: [{ match: '/p', require: 'session' }] });
+    const changed = vi.fn();
+    app.on(HOOKS.ACCESS_CHANGED, changed);
+    backend.state.down = true;
+    await reconnect(idle);
+    backend.state.down = false;
+    await reconnect(idle);
+    expect(changed).not.toHaveBeenCalled();
+  });
+});
+
+describe('after signing out', () => {
+  const lesson = { courseId: 'git', lessonSlug: 'intro' };
+
+  it('gives the next user what was done on purpose, not what the open page repeated', async () => {
+    const backend = createBackend();
+    const { app, plugin, idle } = await start(backend);
+    await plugin.signOut();
+    await app.emit(HOOKS.COURSE_START, { courseId: 'git' });
+    await app.emit(HOOKS.LESSON_START, lesson);
+    await idle();
+    expect(await queued()).toHaveLength(0);
+
+    await app.completeLesson('git', 'intro');
+    await app.emit(HOOKS.AFTER_QUIZ_SUBMIT, submit);
+    await idle();
+    backend.state.user = { id: 'bob' };
+    await reconnect(idle);
+    expect(backend.state.events.map((e) => `${e.userId}:${e.type}`)).toEqual(['bob:lesson.completed', 'bob:quiz.submitted']);
+    expect(serverLessons(backend, 'bob/git')).toEqual(['intro']);
+  });
+
+  it('applies the same when another tab signed out, and not on a new page load', async () => {
+    const backend = createBackend({ user: null });
+    const first = await start(backend);
+    window.dispatchEvent(new StorageEvent('storage', { key: 'learnmd:connect:owner', newValue: null }));
+    await first.app.emit(HOOKS.LESSON_START, lesson);
+    await first.idle();
+    expect(await queued()).toHaveLength(0);
+    first.plugin.onUnload();
+
+    const second = await start(backend);
+    await second.app.emit(HOOKS.LESSON_START, lesson);
+    await second.idle();
+    expect(await queued()).toHaveLength(1);
+  });
+});
+
+describe('course completion', () => {
+  it('sends a completion found after a merge, once for two devices', async () => {
+    const backend = createBackend();
+    const done = (slug: string, at: number) => ({ lessonSlug: slug, completed: true, completedAt: at, timeSpent: 0, lastAccessedAt: at });
+    const at = Date.UTC(2027, 0, 5, 12);
+    const elsewhere = remoteDocument(['intro', 'merge']);
+    elsewhere.lessons = { intro: done('intro', at - 1000), merge: done('merge', at) };
+    backend.store('ana', elsewhere);
+
+    for (let device = 0; device < 2; device++) {
+      localStorage.clear();
+      if (device === 1) backend.state.progress.clear(), backend.store('ana', elsewhere);
+      const { app, plugin, idle } = await start(backend);
+      await app.storage.getCourseProgress('git');
+      await idle();
+      expect(await app.reconcileCompletion('git', ['intro', 'merge'])).toBe(true);
+      await idle();
+      expect(backend.state.progress.get('ana/git')?.progress.completedAt).toBe(at);
+      plugin.onUnload();
+    }
+    const completions = backend.state.events.filter((event) => event.type === 'course.completed');
+    expect(completions).toEqual([expect.objectContaining({ id: 'course.completed:git:2027-01-05', occurredAt: new Date(at).toISOString() })]);
+    expect(backend.sent('POST', '/events').length).toBeGreaterThanOrEqual(2);
+  });
+});
+
+describe('access guards', () => {
+  const guards: ConnectOptions['guards'] = [{ match: '/courses/paid/*', require: 'access' }];
+  const lesson = { kind: 'lesson' as const, path: '/courses/paid/uno', courseId: 'paid', lessonSlug: 'uno' };
+
+  it('lets through what the backend allows and describes the resource', async () => {
+    const backend = createBackend();
+    const { app } = await start(backend, { guards });
+    expect(await app.checkAccess(lesson)).toEqual({ allow: true });
+    expect(Object.fromEntries(backend.sent('GET', '/access')[0].query)).toEqual(lesson);
+  });
+
+  it('adds the sign-in address when the backend asks for a session', async () => {
+    const backend = createBackend({ user: null, access: () => ({ allow: false, reason: 'unauthenticated' }) });
+    const { app } = await start(backend, { guards });
+    expect(await app.checkAccess(lesson)).toMatchObject({ reason: 'unauthenticated', loginUrl: expect.stringContaining('returnTo=') });
+  });
+
+  it.each([[403, 'forbidden'], [401, 'unauthenticated'], [503, 'unavailable']])('reads a %i as %s', async (status, reason) => {
+    const backend = createBackend({ fail: (_method, path) => (path === '/access' ? status : undefined) });
+    const { app } = await start(backend, { guards });
+    expect(await app.checkAccess(lesson)).toMatchObject({ allow: false, reason });
+  });
+
+  it('is unavailable when the backend does not offer access', async () => {
+    const { app } = await start(createBackend({ capabilities: ['session'] }), { guards });
+    expect(await app.checkAccess(lesson)).toEqual({ allow: false, reason: 'unavailable' });
+  });
+});
+
+describe('incompatible backend', () => {
+  it('queues nothing and offers no account controls', async () => {
+    const backend = createBackend({ contract: '0.2' });
+    const { app, idle } = await start(backend);
+    await app.emit(HOOKS.LESSON_START, { courseId: 'git', lessonSlug: 'intro' });
+    await app.emit(HOOKS.AFTER_QUIZ_SUBMIT, submit);
+    expect(await app.emit(HOOKS.BEFORE_QUIZ_SUBMIT, quiz)).toEqual([]);
+    await idle();
+    expect(await queued()).toHaveLength(0);
+    expect((app.plugins.getSlotComponents('header:actions')[0].component as () => unknown)()).toBeNull();
+    expect(backend.calls).toHaveLength(1);
+  });
+});
+
+describe('limits and tabs', () => {
+  const send = async (app: ReturnType<typeof createLearnMD>, count: number, prefix = 'l') => {
+    for (let i = 0; i < count; i++) await app.emit(HOOKS.LESSON_START, { courseId: 'git', lessonSlug: `${prefix}${i}` });
+  };
+
+  it('sends the newest 500 entries after a long outage', async () => {
+    const backend = createBackend({ capabilities: ['events'], fail: (_m, path) => (path === '/events' ? 503 : undefined) });
+    const { app, idle } = await start(backend, { notifications: false });
+    await send(app, OUTBOX_LIMIT + 5);
+    await idle();
+    expect(await queued()).toHaveLength(OUTBOX_LIMIT);
+    backend.state.fail = () => undefined;
+    await reconnect(idle);
+    expect(backend.state.events).toHaveLength(OUTBOX_LIMIT);
+    expect(backend.state.events[0].lessonSlug).toBe('l5');
+    expect(await queued()).toHaveLength(0);
+  }, 30_000);
+
+  async function twoTabs(backend: Backend) {
+    const tabs = [await start(backend)];
+    vi.resetModules(); // A second tab has its own module state.
+    const other = await import('./index');
+    const plugin = new other.ConnectPlugin({ baseUrl: 'https://cursos.example.com/api', fetch: backend.fetch });
+    plugins.push(plugin);
+    const app = createLearnMD({ plugins: [plugin], gamification: false });
+    await plugin.whenIdle();
+    tabs.push({ app, plugin, idle: () => plugin.whenIdle() });
+    return tabs;
+  }
+
+  async function flushTogether(backend: Backend) {
+    const [a, b] = await twoTabs(backend);
+    backend.state.down = true;
+    await Promise.all([send(a.app, 30, 'a'), send(b.app, 30, 'b')]);
+    await Promise.all([a.idle(), b.idle()]);
+    expect(await queued()).toHaveLength(60);
+    backend.state.down = false;
+    const before = backend.calls.length;
+    window.dispatchEvent(new Event('online')); // Both tabs hear it.
+    await Promise.all([a.idle(), b.idle()]);
+    expect(backend.state.events).toHaveLength(60);
+    expect(new Set(backend.state.events.map((e) => e.id)).size).toBe(60);
+    expect(await queued()).toHaveLength(0);
+    return backend.calls.slice(before).filter((c) => c.path === '/events').flatMap((c) => c.body.events).length;
+  }
+
+  it('with Web Locks, two tabs send each entry exactly once', async () => {
+    let chain: Promise<unknown> = Promise.resolve();
+    const held = new Map<string, Promise<unknown>>();
+    const request = vi.fn((name: string, task: () => Promise<unknown>) => {
+      const result = (held.get(name) ?? chain).then(task);
+      held.set(name, result.catch(() => undefined));
+      return result;
+    });
+    Object.defineProperty(navigator, 'locks', { value: { request }, configurable: true });
+    try {
+      expect(await flushTogether(createBackend())).toBe(60);
+      expect(request).toHaveBeenCalled();
+    } finally {
+      delete (navigator as { locks?: unknown }).locks;
+    }
+  });
+
+  it('without Web Locks, entries may be resent but none is lost or stored twice', async () => {
+    expect(await flushTogether(createBackend())).toBeGreaterThanOrEqual(60);
   });
 });
 
