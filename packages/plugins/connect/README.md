@@ -87,3 +87,7 @@ The backend must allow the site's origin in CORS with credentials and the
 - Quiz scores are reported by the browser and can be forged.
 - Only course progress is synchronized. Global score, streak and achievements are local.
 - Merging never removes progress, so resetting a course locally is undone by the next sync.
+
+### Known limit: a course finished in parts while offline
+
+If two devices complete different lessons offline and neither has the course open when it reconnects, every lesson reaches the backend but the course is not marked as completed until the person opens it again. The connector does not know which lessons make up the course, and guessing from the count could mark an unfinished course as completed.
