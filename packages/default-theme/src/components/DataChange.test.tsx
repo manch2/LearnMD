@@ -126,10 +126,12 @@ describe('DATA_CHANGED', () => {
     );
     fireEvent.change(await screen.findByLabelText('Your answer'), { target: { value: 'yes' } });
     fireEvent.click(screen.getByRole('button', { name: 'Submit Answer' }));
-    expect(await screen.findByText('Review Answers')).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: 'Finish Quiz' }));
+    expect(screen.getByText('Review Answers')).toBeInTheDocument();
 
     await changed();
     expect(screen.queryByText('Review Answers')).toBeNull();
+    expect(await screen.findByLabelText('Your answer')).toBeInTheDocument();
     expect(screen.getByLabelText('Your answer')).toHaveValue('');
 
     data.switchTo({ name: 'Grace', completed: ['one'] });

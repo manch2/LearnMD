@@ -34,6 +34,8 @@ export interface CourseViewerProps {
 
 interface LessonState {
   isCompleted: boolean;
+  /** Score of the lesson's quiz, or null when none was recorded. */
+  quizScore: number | null;
   courseProgress: number;
   completeQuiz: (results: { score: number; passed: boolean }) => Promise<void>;
 }
@@ -47,7 +49,7 @@ function LessonQuiz(props: any) {
     <Quiz
       {...props}
       initialCompleted={lesson?.isCompleted}
-      initialScore={100}
+      initialScore={lesson?.quizScore ?? null}
       onComplete={async (results: any) => {
         props.onComplete?.(results);
         if (results.passed) await lesson?.completeQuiz(results);
@@ -111,17 +113,29 @@ function CourseStart({ courseId }: { courseId: string }) {
   return null;
 }
 
-function LessonStart({ courseId, lessonSlug, onOpen }: { courseId: string; lessonSlug: string; onOpen: (key: string) => void }) {
+/**
+ * Announces a lesson when the person goes to it. `announced` outlives remounts,
+ * so a change of access or of data does not announce it again.
+ */
+function LessonStart({
+  courseId,
+  lessonSlug,
+  announced,
+  onOpen,
+}: {
+  courseId: string;
+  lessonSlug: string;
+  announced: React.MutableRefObject<string>;
+  onOpen: (key: string) => void;
+}) {
   const learnmd = useLearnMD() as any;
-  const emitted = useRef('');
   useEffect(() => {
     const key = `${courseId}/${lessonSlug}`;
     onOpen(key);
-    // The ref survives StrictMode running effects twice.
-    if (emitted.current === key) return;
-    emitted.current = key;
+    if (announced.current === key) return;
+    announced.current = key;
     void Promise.resolve(learnmd.ready).then(() => learnmd.emit?.(HOOKS.LESSON_START, { courseId, lessonSlug }));
-  }, [learnmd, courseId, lessonSlug, onOpen]);
+  }, [learnmd, courseId, lessonSlug, announced, onOpen]);
   return null;
 }
 
@@ -160,25 +174,63 @@ function CourseView({ allLessons, coursesConfig = {}, overviews }: CourseViewerP
   const prevLesson = currentIndex > 0 ? readyLessons[currentIndex - 1] : null;
   const nextLesson = currentIndex >= 0 && currentIndex < readyLessons.length - 1 ? readyLessons[currentIndex + 1] : null;
 
-  const { data: storedCompleted, refresh: refreshProgress } = useStoredData(
+  const { data: stored, refresh: refreshProgress } = useStoredData(
     courseId,
-    async (): Promise<string[]> => (await storage.getCourseProgress(courseId))?.completedLessons ?? [],
+    async () => {
+      const progress = await storage.getCourseProgress(courseId);
+      return { completed: (progress?.completedLessons ?? []) as string[], lessons: progress?.lessons ?? {} };
+    },
     { version, refreshOn: currentSlug }
   );
+  const storedCompleted = stored?.completed;
   const completedLessons = (storedCompleted ?? []).filter(slug => readySlugs.has(slug));
   const courseProgress = readyLessons.length > 0
     ? Math.min(100, Math.round((completedLessons.length / readyLessons.length) * 100))
     : 0;
 
+  // Lessons can all be done without anyone having said the course is: two
+  // devices that each did a part, or a pending lesson that left the course.
+  const completing = useRef(false);
+  const reconciled = useRef(new Set<string>());
+  useEffect(() => {
+    if (!storedCompleted || completing.current || readySlugs.size === 0) return;
+    if (![...readySlugs].every(slug => storedCompleted.includes(slug))) return;
+    // Once for each state read, so a listener that reports a change cannot loop.
+    const key = `${courseId}:${epoch}:${[...readySlugs].join()}:${[...storedCompleted].sort().join()}`;
+    if (reconciled.current.has(key)) return;
+    reconciled.current.add(key);
+    void Promise.resolve(learnmd.reconcileCompletion?.(courseId, [...readySlugs]))
+      .then(changed => (changed ? refreshProgress() : undefined))
+      .catch(console.error);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stored]);
+
   const complete = async (result?: { score: number; passed: boolean }) => {
     // The attempt belongs to whoever was here when this was rendered.
     if (latest.current.epoch !== epoch) return;
-    await completeLesson(courseId, currentSlug, {
-      lessons: [...readySlugs],
-      ...(result ? { score: result.score, passed: result.passed } : {}),
-    });
+    completing.current = true;
+    try {
+      if (result && completedLessons.includes(currentSlug)) {
+        // Already completed: record the score without announcing the lesson again.
+        await storage.completeLesson(courseId, currentSlug, result.score, result.passed);
+        await learnmd.emit?.(HOOKS.PROGRESS_UPDATE, await storage.getCourseProgress(courseId));
+      } else {
+        await completeLesson(courseId, currentSlug, {
+          lessons: [...readySlugs],
+          ...(result ? { score: result.score, passed: result.passed } : {}),
+        });
+      }
+    } finally {
+      completing.current = false;
+    }
     await refreshProgress();
   };
+
+  const announcedLesson = useRef('');
+  useEffect(() => {
+    // Leaving the lesson means that coming back to it is a new visit.
+    if (announcedLesson.current !== `${courseId}/${currentSlug}`) announcedLesson.current = '';
+  }, [courseId, currentSlug]);
 
   const handleNavigate = (slug: string) => {
     navigate(`/courses/${courseId}/${slug}`);
@@ -283,11 +335,16 @@ function CourseView({ allLessons, coursesConfig = {}, overviews }: CourseViewerP
                 key={`${courseId}/${currentSlug}`}
                 request={{ kind: 'lesson', path: `/courses/${courseId}/${currentSlug}`, courseId, lessonSlug: currentSlug }}
               >
-                <LessonStart courseId={courseId} lessonSlug={currentSlug} onOpen={setContentKey} />
+                <LessonStart courseId={courseId} lessonSlug={currentSlug} announced={announcedLesson} onOpen={setContentKey} />
                 <LessonBody key={epoch} title={lessonTitle}>
                 <PluginSlot slot="lesson:before" slotProps={{ courseId, lessonSlug: currentSlug }} className="not-prose" />
                 <LessonContext.Provider
-                  value={{ isCompleted: completedLessons.includes(currentSlug), courseProgress, completeQuiz: complete }}
+                  value={{
+                    isCompleted: completedLessons.includes(currentSlug),
+                    quizScore: stored?.lessons[currentSlug]?.quizScore ?? null,
+                    courseProgress,
+                    completeQuiz: complete,
+                  }}
                 >
                   <QuizLifecycleContext.Provider value={quizLifecycle}>
                     <MDXProvider components={withLessonComponents}>

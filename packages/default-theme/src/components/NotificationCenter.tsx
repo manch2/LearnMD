@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import React, { createContext, useContext, useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { HOOKS, useLearnMD, type AppNotification } from '@learnmd/core';
 import { useI18n } from '../hooks/useI18n';
 
@@ -6,9 +6,57 @@ const AUTO_DISMISS_MS = 5000;
 
 type Item = AppNotification & { id: string };
 
-/** Kept per instance so notifications survive a change of layout. */
-const pending = new WeakMap<object, Item[]>();
+const MAX_ITEMS = 20;
 let sequence = 0;
+
+/**
+ * The messages of one LearnMD instance. They live outside React, so one that
+ * arrives while layouts are being swapped is not lost.
+ */
+function createStore(learnmd: any) {
+  let items: Item[] = [];
+  let connected = false;
+  const listeners = new Set<() => void>();
+  const update = (next: Item[]) => {
+    items = next;
+    listeners.forEach((listener) => listener());
+  };
+
+  return {
+    get: () => items,
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+    /** Starts listening to plugins, once, for as long as the instance lives. */
+    connect() {
+      if (connected || typeof learnmd.on !== 'function') return;
+      connected = true;
+      learnmd.on(HOOKS.NOTIFY, (payload: unknown) => {
+        const notification = payload as AppNotification | undefined;
+        if (!notification?.message) return;
+        const item: Item = { ...notification, id: notification.id ?? `learnmd-${++sequence}` };
+        update(
+          items.some((existing) => existing.id === item.id)
+            ? items.map((existing) => (existing.id === item.id ? item : existing))
+            : [...items, item].slice(-MAX_ITEMS)
+        );
+      });
+    },
+    dismiss: (id: string) => update(items.filter((item) => item.id !== id)),
+  };
+}
+
+const stores = new WeakMap<object, ReturnType<typeof createStore>>();
+
+function storeFor(learnmd: object) {
+  let store = stores.get(learnmd);
+  if (!store) {
+    store = createStore(learnmd);
+    stores.set(learnmd, store);
+  }
+  return store;
+}
 
 const LEVEL_CLASSES: Record<AppNotification['level'], string> = {
   info: 'border-[rgb(var(--color-primary-accent,var(--color-primary-500)))]',
@@ -56,29 +104,10 @@ function NotificationItem({ item, onDismiss }: { item: Item; onDismiss: (id: str
 export function NotificationCenter() {
   const learnmd = useLearnMD() as any;
   const { translate } = useI18n();
-  const [items, setItems] = useState<Item[]>(() => pending.get(learnmd) ?? []);
+  const store = storeFor(learnmd);
+  const items = useSyncExternalStore(store.subscribe, store.get, store.get);
 
-  useEffect(() => {
-    if (typeof learnmd.on !== 'function') return;
-    return learnmd.on(HOOKS.NOTIFY, (payload: unknown) => {
-      const notification = payload as AppNotification | undefined;
-      if (!notification?.message) return;
-      const item: Item = { ...notification, id: notification.id ?? `learnmd-${++sequence}` };
-      setItems((current) =>
-        current.some((existing) => existing.id === item.id)
-          ? current.map((existing) => (existing.id === item.id ? item : existing))
-          : [...current, item]
-      );
-    });
-  }, [learnmd]);
-
-  useEffect(() => {
-    pending.set(learnmd, items);
-  }, [learnmd, items]);
-
-  const [dismiss] = useState(
-    () => (id: string) => setItems((current) => current.filter((item) => item.id !== id))
-  );
+  useEffect(() => store.connect(), [store]);
 
   return (
     <div
@@ -88,7 +117,7 @@ export function NotificationCenter() {
       className="not-prose fixed bottom-4 right-4 z-50 flex flex-col gap-2 w-80 max-w-[calc(100vw-2rem)] pointer-events-none"
     >
       {items.map((item) => (
-        <NotificationItem key={item.id} item={item} onDismiss={dismiss} />
+        <NotificationItem key={item.id} item={item} onDismiss={store.dismiss} />
       ))}
     </div>
   );

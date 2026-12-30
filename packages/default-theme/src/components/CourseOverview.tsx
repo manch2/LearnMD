@@ -42,6 +42,8 @@ export function CourseOverview({ course, overviewContent, onStartCourse, complet
   const readyLessons = syllabus.filter((lesson) => lesson.ready);
   const allDone = readyLessons.length > 0 && completedLessons.length >= readyLessons.length;
 
+  const hasAside = Boolean(course.prerequisites?.length || course.expectedSkills?.length);
+
   return (
     <div className="course-overview container mx-auto px-4 py-8 max-w-5xl">
       <header className="mb-8 border-b border-[rgb(var(--border-color))] pb-8">
@@ -92,8 +94,8 @@ export function CourseOverview({ course, overviewContent, onStartCourse, complet
         )}
       </header>
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
-        <div className="md:col-span-2">
+      <div className={`grid grid-cols-1 gap-8 ${hasAside ? 'md:grid-cols-3' : ''}`}>
+        <div className={hasAside ? 'md:col-span-2' : ''}>
           {overviewContent && (
             <div className="prose dark:prose-invert max-w-none mb-8 text-[rgb(var(--text-primary))]">
               {overviewContent}
@@ -114,7 +116,7 @@ export function CourseOverview({ course, overviewContent, onStartCourse, complet
                 return (
                   <div key={slug} className={`p-4 border border-[rgb(var(--border-color))] rounded-lg transition-colors bg-[rgb(var(--bg-secondary))] flex justify-between items-center ${lesson.ready ? 'hover:border-[rgb(var(--color-primary-accent,var(--color-primary-500)))]' : 'opacity-70'}`}>
                     {lesson.ready ? (
-                      <Link to={`${course.basePath}/${slug}`} className="text-lg font-medium text-[rgb(var(--text-primary))] hover:text-[rgb(var(--color-primary-accent,var(--color-primary-600)))] transition-colors block">
+                      <Link to={`${course.basePath}/${slug}`} className="text-lg font-medium !no-underline !text-[rgb(var(--text-primary))] hover:!text-[rgb(var(--color-primary-accent,var(--color-primary-600)))] transition-colors block flex-1">
                         {label}
                       </Link>
                     ) : (
@@ -137,6 +139,7 @@ export function CourseOverview({ course, overviewContent, onStartCourse, complet
           </div>
         </div>
         
+        {hasAside && (
         <div className="md:col-span-1 space-y-6">
           {course.prerequisites && course.prerequisites.length > 0 && (
             <div className="bg-[rgb(var(--bg-secondary))] p-6 rounded-lg border border-[rgb(var(--border-color))]">
@@ -160,6 +163,7 @@ export function CourseOverview({ course, overviewContent, onStartCourse, complet
             </div>
           )}
         </div>
+        )}
       </div>
     </div>
   );

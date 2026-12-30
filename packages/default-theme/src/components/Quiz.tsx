@@ -22,7 +22,8 @@ export interface QuizProps {
   showCorrectAnswers?: boolean;
   onComplete?: (results: QuizResults) => void;
   initialCompleted?: boolean;
-  initialScore?: number;
+  /** Score to show for a completed quiz. `null`: it was completed without one. */
+  initialScore?: number | null;
 }
 
 export interface QuizResults {
@@ -62,12 +63,19 @@ export function Quiz({
   const [selectedAnswer, setSelectedAnswer] = useState<string | null>(null);
   const [showExplanation, setShowExplanation] = useState(false);
   const [submitted, setSubmitted] = useState(false);
-  const [quizCompleted, setQuizCompleted] = useState(initialCompleted);
+  /** Result of a quiz recorded earlier: its answers are not kept. */
+  const recorded = (score: number): QuizResults => ({
+    score,
+    totalQuestions: questions.length,
+    passed: score >= passingScore,
+    answers: [],
+  });
+  const [quizCompleted, setQuizCompleted] = useState(initialCompleted && initialScore !== null);
   const [results, setResults] = useState<QuizResults | null>(
-    initialCompleted
-      ? { score: initialScore, totalQuestions: questions.length, passed: initialScore >= passingScore, answers: [] }
-      : null
+    initialCompleted && initialScore !== null ? recorded(initialScore) : null
   );
+  /** The person chose to answer a quiz of an already completed lesson. */
+  const [taking, setTaking] = useState(false);
 
   const lifecycle = useContext(QuizLifecycleContext);
   const [checking, setChecking] = useState(false);
@@ -86,12 +94,12 @@ export function Quiz({
   // Completion can be read from storage after mounting. An attempt the user has
   // already started is left alone.
   useEffect(() => {
-    if (!initialCompleted || answers.length > 0 || selectedAnswer !== null) return;
+    if (!initialCompleted || initialScore === null || taking || answers.length > 0 || selectedAnswer !== null) return;
     setQuizCompleted(true);
-    setResults({ score: initialScore, totalQuestions: questions.length, passed: initialScore >= passingScore, answers: [] });
-    // Only a change in completion matters here.
+    setResults(recorded(initialScore));
+    // Only a change in what was recorded matters here.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [initialCompleted]);
+  }, [initialCompleted, initialScore]);
 
   const currentQuestion = questions[currentQuestionIndex];
   const isLastQuestion = currentQuestionIndex === questions.length - 1;
@@ -130,8 +138,8 @@ export function Quiz({
 
     if (isLastQuestion) {
       const finalResults = calculateScore(newAnswers);
+      // The result is reported now; the screen changes once the feedback was read.
       setResults(finalResults);
-      setQuizCompleted(true);
       if (lifecycle) {
         // Listeners hear about the attempt before the lesson is marked complete.
         void lifecycle
@@ -170,6 +178,10 @@ export function Quiz({
   };
 
   const handleNextQuestion = () => {
+    if (isLastQuestion) {
+      setQuizCompleted(true);
+      return;
+    }
     setCurrentQuestionIndex((prev) => prev + 1);
     setSelectedAnswer(null);
     setSubmitted(false);
@@ -185,7 +197,21 @@ export function Quiz({
     setQuizCompleted(false);
     setResults(null);
     setBlockedMessage(null);
+    setTaking(true);
   };
+
+  const completedWithoutScore =
+    initialCompleted && initialScore === null && !taking && answers.length === 0 && selectedAnswer === null;
+  if (completedWithoutScore) {
+    return (
+      <div data-learnmd-quiz="" className="bg-[rgb(var(--bg-primary))] shadow-sm border border-[rgb(var(--border-color))] rounded-xl p-8 my-8 text-center">
+        <p className="text-lg font-bold mb-4 text-[rgb(var(--text-primary))]">{translate('quiz.lesson_completed')}</p>
+        <button type="button" onClick={() => setTaking(true)} className={`px-6 py-3 rounded-xl font-bold transition-colors shadow-sm ${primaryButton}`}>
+          {translate('quiz.take')}
+        </button>
+      </div>
+    );
+  }
 
   if (quizCompleted && results) {
     return (
@@ -221,12 +247,14 @@ export function Quiz({
             {results.passed ? translate('quiz.congratulations') || 'Congratulations!' : translate('quiz.keep_trying') || 'Keep Trying!'}
           </h2>
           <p className={`text-5xl font-black mb-3 ${primaryText}`}>{results.score}%</p>
-          <p className="text-lg font-medium text-slate-500 dark:text-gray-400">
-            {results.answers.filter((a) => a.correct).length} {translate('quiz.of')} {results.totalQuestions} {translate('quiz.correct') || 'correct'}
-          </p>
+          {results.answers.length > 0 && (
+            <p className="text-lg font-medium text-slate-500 dark:text-gray-400">
+              {results.answers.filter((a) => a.correct).length} {translate('quiz.of')} {results.totalQuestions} {translate('quiz.correct') || 'correct'}
+            </p>
+          )}
         </div>
 
-        {showCorrectAnswers && (
+        {showCorrectAnswers && results.answers.length > 0 && (
           <div className="space-y-4 mb-8">
             <h3 className="text-xl font-bold border-b border-gray-200 dark:border-gray-800 pb-2 mb-4 text-slate-800 dark:text-white">{translate('quiz.review_answers') || 'Review Answers'}</h3>
             {results.answers.map((answer, index) => {

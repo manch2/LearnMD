@@ -132,6 +132,7 @@ describe('course lifecycle', () => {
     allow = true;
     fireEvent.click(screen.getByRole('button', { name: 'Submit Answer' }));
     await waitFor(() => expect(names()).toContain(HOOKS.COURSE_COMPLETE));
+    fireEvent.click(screen.getByRole('button', { name: 'Finish Quiz' }));
     expect(screen.getByText('Review Answers')).toBeInTheDocument();
     expect(names().indexOf(HOOKS.AFTER_QUIZ_SUBMIT)).toBeLessThan(names().indexOf(HOOKS.LESSON_COMPLETE));
     expect(events.find(([name]) => name === HOOKS.AFTER_QUIZ_SUBMIT)![1]).toEqual({

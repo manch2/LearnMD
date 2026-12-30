@@ -39,19 +39,17 @@ describe('NotificationCenter', () => {
     expect(screen.queryByText('broken')).toBeNull();
   });
 
-  it('unsubscribes on unmount', async () => {
+  it('keeps messages that arrive while no center is mounted, subscribing once', async () => {
     const config = {};
-    const off = vi.fn();
-    const view = render(tree(false, config));
-    const on = learnmd.on;
-    learnmd.on = (hook: string, fn: () => void) => {
-      const unsubscribe = on(hook, fn);
-      return () => (off(), unsubscribe());
-    };
-    view.rerender(tree(true, config));
-    off.mockClear();
+    const view = render(tree(true, config));
     view.rerender(tree(false, config));
-    expect(off).toHaveBeenCalledTimes(1);
-    expect(learnmd.plugins.hasHook(HOOKS.NOTIFY)).toBe(false);
+    await notify({ level: 'warning', message: 'between layouts' });
+    view.rerender(tree(true, config));
+    await notify({ id: 'w', level: 'warning', message: 'just before leaving' });
+    view.rerender(tree(false, config));
+    view.rerender(tree(true, config));
+    expect(screen.getAllByText('between layouts')).toHaveLength(1);
+    expect(screen.getAllByText('just before leaving')).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: 'Dismiss notification' })).toHaveLength(2);
   });
 });
