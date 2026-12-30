@@ -3,6 +3,9 @@ import { ThemeProvider, useTheme, useI18n } from '../hooks';
 import { LanguageSwitcher } from '../components/LanguageSwitcher';
 import { useLearnMD } from '@learnmd/core';
 import { Link } from 'react-router-dom';
+import { PluginSlot } from '../components/PluginSlot';
+import { LayoutFrame } from './LayoutFrame';
+import { coursePath, useSingleCourse } from '../components/singleCourse';
 
 export interface LayoutProps {
   children: ReactNode;
@@ -13,7 +16,7 @@ export interface LayoutProps {
 export function MainLayout({ children }: LayoutProps) {
   return (
     <ThemeProvider>
-      <div className="min-h-screen bg-[rgb(var(--bg-primary))]">{children}</div>
+      <LayoutFrame className="flex flex-col min-h-screen bg-[rgb(var(--bg-primary))]">{children}</LayoutFrame>
     </ThemeProvider>
   );
 }
@@ -26,6 +29,10 @@ export interface HeaderProps {
   showLanguageSwitcher?: boolean;
   actions?: ReactNode;
   navigation?: { label: string | Record<string, string>; path: string }[];
+  /** Keeps the inline navigation for wide screens only, for headers with many controls. */
+  compact?: boolean;
+  /** Set to false where the navigation is offered elsewhere on small screens. */
+  showMenuButton?: boolean;
 }
 
 export function Header({
@@ -35,31 +42,42 @@ export function Header({
   showLanguageSwitcher = true,
   actions,
   navigation: manualNavigation,
+  compact = false,
+  showMenuButton = true,
 }: HeaderProps) {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const { currentLanguage, translate } = useI18n();
   const { config } = useLearnMD();
 
-  const navigation = manualNavigation || config.navigation || [];
-  const logoText =
-    (typeof config.theme === 'object' && config.theme?.logoText) || config.title || 'LearnMD';
+  // With a single course there is nowhere else to go.
+  const singleCourse = useSingleCourse();
+  const navigation = singleCourse ? [] : manualNavigation || config.navigation || [];
+  const themeConfig = typeof config.theme === 'object' ? config.theme : undefined;
+  const logoText = themeConfig?.logoText || config.title || 'LearnMD';
 
   return (
     <header className="sticky top-0 z-40 bg-[rgb(var(--bg-primary))]/95 backdrop-blur border-b border-[rgb(var(--border-color))]">
       <div className="container mx-auto px-4">
-        <div className="flex items-center justify-between h-16">
-          <div className="flex items-center gap-4">
+        <div className="flex items-center justify-between gap-2 h-16">
+          <div className="flex items-center gap-4 min-w-0">
             {logo || (
-              <Link to="/" className="flex items-center gap-2">
-                <span className="text-2xl">📚</span>
+              <Link to={singleCourse ? coursePath(singleCourse) : '/'} className="flex items-center gap-2 flex-shrink-0">
+                {themeConfig?.logoUrl ? (
+                  <img src={themeConfig.logoUrl} alt={themeConfig.logoAlt ?? ''} className="h-8 w-auto" />
+                ) : (
+                  <span aria-hidden="true" className="text-2xl">📚</span>
+                )}
                 <span className="font-bold text-xl">{logoText}</span>
               </Link>
             )}
             {title && (
-              <span className="hidden md:block text-[rgb(var(--text-secondary))]">/ {title}</span>
+              <span className="hidden md:block truncate min-w-0 shrink-[10000] text-[rgb(var(--text-secondary))]">/ {title}</span>
             )}
             {navigation.length > 0 && (
-              <nav className="hidden md:flex items-center gap-6 ml-6 text-sm font-medium">
+              <nav
+                aria-label={translate('nav.main')}
+                className={`hidden ${compact ? 'xl:flex' : 'lg:flex'} items-center gap-6 ml-2 min-w-0 overflow-x-auto whitespace-nowrap text-sm font-medium`}
+              >
                 {navigation.map((item: any, idx: number) => {
                   const label = typeof item.label === 'string' 
                     ? item.label 
@@ -74,28 +92,36 @@ export function Header({
             )}
           </div>
 
-          <div className="flex items-center gap-2 md:gap-4">
+          <div className="flex items-center gap-2 md:gap-4 flex-shrink-0">
             {actions}
+            <PluginSlot slot="header:actions" className="flex items-center gap-2" />
+            {!singleCourse && (
             <Link
               to="/profile"
               className="p-2 rounded-lg flex items-center justify-center hover:bg-[rgb(var(--bg-tertiary))] text-[rgb(var(--text-secondary))] hover:text-[rgb(var(--text-primary))] transition-colors"
               title={translate('nav.profile')}
+              aria-label={translate('nav.profile')}
             >
-              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <svg aria-hidden="true" className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
               </svg>
             </Link>
+            )}
             {showLanguageSwitcher && (
               <div className="hidden md:block">
                 <LanguageSwitcher />
               </div>
             )}
             {showThemeToggle && <ThemeToggle />}
+            {showMenuButton && navigation.length > 0 && (
             <button
-              className="md:hidden p-2"
+              type="button"
+              aria-label={translate('nav.menu')}
+              aria-expanded={isMobileMenuOpen}
+              className={`${compact ? 'xl:hidden' : 'lg:hidden'} p-2`}
               onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
             >
-              <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <svg aria-hidden="true" className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 {isMobileMenuOpen ? (
                   <path
                     strokeLinecap="round"
@@ -113,13 +139,14 @@ export function Header({
                 )}
               </svg>
             </button>
+            )}
           </div>
         </div>
       </div>
 
       {isMobileMenuOpen && (
-        <div className="md:hidden border-t border-[rgb(var(--border-color))]">
-          <nav className="px-4 py-4 space-y-2">
+        <div className={`${compact ? 'xl:hidden' : 'lg:hidden'} border-t border-[rgb(var(--border-color))]`}>
+          <nav aria-label={translate('nav.main')} className="px-4 py-4 space-y-2">
             {navigation.map((item: any, idx: number) => {
               const label = typeof item.label === 'string' 
                 ? item.label 
@@ -153,11 +180,13 @@ function ThemeToggle() {
   return (
     <button
       onClick={() => setTheme(resolvedTheme === 'dark' ? 'light' : 'dark')}
+      type="button"
       className="p-2 rounded-lg hover:bg-[rgb(var(--bg-tertiary))] transition-colors"
+      aria-label={`${translate('theme.switch_to')} ${resolvedTheme === 'dark' ? translate('theme.light') : translate('theme.dark')}`}
       title={`${translate('theme.switch_to')} ${resolvedTheme === 'dark' ? translate('theme.light') : translate('theme.dark')}`}
     >
       {resolvedTheme === 'dark' ? (
-        <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+        <svg aria-hidden="true" className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
           <path
             strokeLinecap="round"
             strokeLinejoin="round"
@@ -166,7 +195,7 @@ function ThemeToggle() {
           />
         </svg>
       ) : (
-        <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+        <svg aria-hidden="true" className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
           <path
             strokeLinecap="round"
             strokeLinejoin="round"

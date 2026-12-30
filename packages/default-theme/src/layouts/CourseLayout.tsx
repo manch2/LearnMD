@@ -1,7 +1,14 @@
-import React, { type ReactNode, useState } from 'react';
+import React, { type ReactNode, useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { getTranslatedString, useLearnMD } from '@learnmd/core';
+import { useMediaQuery } from '../hooks/useMediaQuery';
+import { useSingleCourse } from '../components/singleCourse';
 import { Progress } from '../components';
 import { TableOfContents } from '../components/TableOfContents';
 import { Header } from './MainLayout';
+import { LayoutFrame } from './LayoutFrame';
+import { focusRing, primaryText, primaryBar, primaryPill } from '../components/themeClasses';
+import { useI18n } from '../hooks/useI18n';
 
 export interface NavigationItem {
   type: 'module' | 'lesson';
@@ -11,6 +18,8 @@ export interface NavigationItem {
   moduleId?: string;
   completed?: boolean;
   active?: boolean;
+  /** Shown as "coming soon" and cannot be opened. */
+  disabled?: boolean;
   children?: NavigationItem[];
 }
 
@@ -26,6 +35,8 @@ export interface CourseLayoutProps {
   showProgress?: boolean;
   showNavigation?: boolean;
   footer?: ReactNode;
+  /** Change it when new content is mounted to rebuild the table of contents. */
+  contentKey?: string;
 }
 
 export function CourseLayout({
@@ -40,8 +51,62 @@ export function CourseLayout({
   showProgress = true,
   showNavigation = true,
   footer,
+  contentKey,
 }: CourseLayoutProps) {
-  const [isSidebarOpen, setIsSidebarOpen] = useState(true);
+  const { translate, currentLanguage } = useI18n();
+  const { config } = useLearnMD() as any;
+  const isDesktop = useMediaQuery('(min-width: 1280px)');
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const toggleRef = useRef<HTMLButtonElement>(null);
+  const drawerRef = useRef<HTMLDivElement>(null);
+  // Below the desktop width the index is a dialog over the lesson.
+  const collapsible = sidebarCollapsible && showNavigation;
+  const isDrawer = collapsible && !isDesktop;
+  const isOpen = !isDrawer || drawerOpen;
+  const singleCourse = useSingleCourse();
+  const siteLinks: { label: string | Record<string, string>; path: string }[] = singleCourse
+    ? []
+    : config?.navigation ?? [];
+
+  useEffect(() => setDrawerOpen(false), [currentLessonSlug, isDesktop]);
+
+  useEffect(() => {
+    const drawer = drawerRef.current;
+    if (!isDrawer || !drawerOpen || !drawer) return;
+    const focusable = () =>
+      Array.from(drawer.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), select, input'));
+    focusable()[0]?.focus();
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setDrawerOpen(false);
+        return;
+      }
+      if (event.key !== 'Tab') return;
+      const items = focusable();
+      const first = items[0];
+      const last = items[items.length - 1];
+      const inside = drawer.contains(document.activeElement);
+      if (event.shiftKey && (!inside || document.activeElement === first)) {
+        event.preventDefault();
+        last?.focus();
+      } else if (!event.shiftKey && (!inside || document.activeElement === last)) {
+        event.preventDefault();
+        first?.focus();
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    const toggle = toggleRef.current;
+    return () => {
+      document.removeEventListener('keydown', onKeyDown);
+      toggle?.focus();
+    };
+  }, [isDrawer, drawerOpen]);
+
+  const chooseLesson = (slug: string) => {
+    setDrawerOpen(false);
+    onNavigate(slug);
+  };
   const [expandedModules, setExpandedModules] = useState<Set<string>>(
     new Set(navigation.map((m) => m.id))
   );
@@ -59,14 +124,20 @@ export function CourseLayout({
   };
 
   return (
-    <div className="flex flex-col min-h-screen font-sans bg-[rgb(var(--bg-primary))] text-[rgb(var(--text-primary))] transition-colors duration-200">
+    <LayoutFrame className="flex flex-col min-h-screen font-sans bg-[rgb(var(--bg-primary))] text-[rgb(var(--text-primary))] transition-colors duration-200">
       <Header 
         title={courseTitle}
+        compact
+        showMenuButton={!collapsible}
         actions={
           <div className="flex items-center gap-4">
-            {sidebarCollapsible && (
+            {collapsible && (
               <button
-                onClick={() => setIsSidebarOpen(!isSidebarOpen)}
+                ref={toggleRef}
+                type="button"
+                aria-label={translate('course.toggle_sidebar')}
+                aria-expanded={drawerOpen}
+                onClick={() => setDrawerOpen(!drawerOpen)}
                 className="xl:hidden p-2 -ml-2 rounded-md hover:bg-[rgb(var(--bg-secondary))] mr-2"
               >
                 <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -75,7 +146,7 @@ export function CourseLayout({
               </button>
             )}
             {showProgress && (
-              <div className="hidden lg:flex items-center gap-3 w-48">
+              <div className="hidden xl:flex items-center gap-3 w-36">
                 <Progress value={progress} size="sm" />
                 <span className="text-sm font-medium text-[rgb(var(--text-secondary))]">
                   {Math.round(progress)}%
@@ -89,13 +160,34 @@ export function CourseLayout({
       {/* Main Container */}
       <div className="flex flex-1 overflow-hidden">
         {/* Left Sidebar */}
+        {isDrawer && drawerOpen && (
+          <div aria-hidden="true" className="fixed inset-0 z-40 bg-black/50" onClick={() => setDrawerOpen(false)} />
+        )}
         {showNavigation && (
-          <aside
+          <div
+            ref={drawerRef}
+            role={isDrawer ? 'dialog' : undefined}
+            aria-modal={isDrawer && drawerOpen ? true : undefined}
+            aria-label={isDrawer ? translate('course.contents') : undefined}
             className={`${
-              isSidebarOpen ? 'w-72 translate-x-0' : 'w-0 -translate-x-full'
-            } fixed inset-y-0 left-0 z-30 mt-16 xl:static xl:mt-0 flex-shrink-0 overflow-y-auto bg-[#f5f6f7] dark:bg-[#1c1e21] border-r border-gray-200 dark:border-gray-800 transition-all duration-300`}
+              isOpen ? 'translate-x-0' : '-translate-x-full invisible'
+            } ${
+              isDrawer ? 'fixed inset-y-0 left-0 z-50 max-w-[85vw]' : ''
+            } w-72 flex-shrink-0 overflow-y-auto bg-[rgb(var(--bg-secondary))] border-r border-[rgb(var(--border-color))] transition-transform duration-300`}
           >
-            <nav className="p-4 space-y-1">
+            {isDrawer && (
+              <div className="flex justify-end p-2">
+                <button
+                  type="button"
+                  aria-label={translate('course.close_contents')}
+                  onClick={() => setDrawerOpen(false)}
+                  className={`p-2 rounded-md ${focusRing}`}
+                >
+                  <span aria-hidden="true">×</span>
+                </button>
+              </div>
+            )}
+            <nav aria-label={translate('course.contents')} className="p-4 space-y-1">
               {navigation.map((module) => (
                 <ModuleItem
                   key={module.id}
@@ -104,15 +196,28 @@ export function CourseLayout({
                   currentLessonSlug={currentLessonSlug}
                   completedLessons={completedLessons}
                   onToggle={() => toggleModule(module.id)}
-                  onNavigate={onNavigate}
+                  onNavigate={chooseLesson}
                 />
               ))}
             </nav>
-          </aside>
+            {isDrawer && siteLinks.length > 0 && (
+              <nav aria-label={translate('nav.main')} className="p-4 space-y-2 border-t border-[rgb(var(--border-color))]">
+                {siteLinks.map((item) => (
+                  <Link
+                    key={item.path}
+                    to={item.path}
+                    className="block px-3 py-1 text-sm text-[rgb(var(--text-secondary))] hover:text-[rgb(var(--text-primary))]"
+                  >
+                    {getTranslatedString(item.label as Record<string, string>, currentLanguage)}
+                  </Link>
+                ))}
+              </nav>
+            )}
+          </div>
         )}
 
         {/* Content Area */}
-        <main className="flex-1 overflow-y-auto w-full">
+        <main id="main-content" tabIndex={-1} className="flex-1 min-w-0 overflow-y-auto w-full">
           <div className="max-w-[800px] mx-auto px-6 py-10 lg:px-12 lg:py-16">
             {children}
             {footer && (
@@ -122,13 +227,13 @@ export function CourseLayout({
         </main>
 
         {/* Right Sidebar (Table of Contents) */}
-        <aside className="hidden xl:block w-64 flex-shrink-0 overflow-y-auto p-6 bg-transparent">
+        <div className="hidden xl:block w-64 flex-shrink-0 overflow-y-auto p-6 bg-transparent">
           <div className="sticky top-6">
-            <TableOfContents />
+            <TableOfContents key={contentKey} />
           </div>
-        </aside>
+        </div>
       </div>
-    </div>
+    </LayoutFrame>
   );
 }
 
@@ -147,11 +252,15 @@ function ModuleItem({
   onToggle: () => void;
   onNavigate: (slug: string) => void;
 }) {
+  const { translate } = useI18n();
+
   return (
     <div className="mb-4">
       <button
+        type="button"
+        aria-expanded={isExpanded}
         onClick={onToggle}
-        className="w-full flex items-center justify-between px-3 py-2 text-sm font-bold text-slate-900 dark:text-gray-100 uppercase tracking-wider hover:bg-gray-200 dark:hover:bg-gray-800 rounded-md transition-colors"
+        className="w-full flex items-center justify-between px-3 py-2 text-sm font-bold text-slate-900 dark:text-gray-100 tracking-wide hover:bg-gray-200 dark:hover:bg-gray-800 rounded-md transition-colors"
       >
         <span className="truncate">{module.title}</span>
         <svg
@@ -169,21 +278,27 @@ function ModuleItem({
           {module.children.map((lesson) => (
             <li key={lesson.id}>
               <button
+                type="button"
+                disabled={lesson.disabled}
+                aria-current={currentLessonSlug === lesson.id ? 'page' : undefined}
                 onClick={() => lesson.slug && onNavigate(lesson.slug)}
                 className={`w-full flex items-center gap-3 px-3 py-2 text-sm rounded-md transition-colors ${
                   currentLessonSlug === lesson.id
-                    ? 'bg-emerald-50 dark:bg-emerald-900/30 text-emerald-600 dark:text-emerald-400 font-semibold'
+                    ? `${primaryPill} font-semibold`
                     : 'text-slate-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-slate-900 dark:hover:text-gray-100'
-                }`}
+                } disabled:opacity-60 disabled:cursor-not-allowed ${focusRing}`}
               >
                 {completedLessons.includes(lesson.id) ? (
-                  <svg className="w-4 h-4 flex-shrink-0 text-emerald-500" fill="currentColor" viewBox="0 0 20 20">
+                  <svg className="w-4 h-4 flex-shrink-0 text-[rgb(var(--color-primary-accent,var(--color-primary-600)))]" fill="currentColor" viewBox="0 0 20 20">
                     <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clipRule="evenodd" />
                   </svg>
                 ) : (
-                  <div className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ml-1.5 ${currentLessonSlug === lesson.id ? 'bg-emerald-500' : 'bg-gray-300 dark:bg-gray-600'}`} />
+                  <div className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ml-1.5 ${currentLessonSlug === lesson.id ? primaryBar : 'bg-gray-300 dark:bg-gray-600'}`} />
                 )}
                 <span className="truncate text-left">{lesson.title}</span>
+                {lesson.disabled && (
+                  <span className="ml-auto flex-shrink-0 text-xs">{translate('course.coming_soon')}</span>
+                )}
               </button>
             </li>
           ))}
@@ -206,17 +321,18 @@ export function LessonNavigation({
   onPrevious,
   onNext,
 }: LessonNavigationProps) {
+  const { translate } = useI18n();
   return (
     <nav className="grid grid-cols-2 gap-4 py-8 mt-12 mb-8 border-t border-gray-200 dark:border-gray-800">
       {previousLesson ? (
         <button
           onClick={onPrevious}
-          className="flex flex-col items-start px-6 py-4 rounded-lg border border-gray-200 dark:border-gray-700 hover:border-emerald-500 dark:hover:border-emerald-500 hover:shadow-md transition-all group text-left"
+          className="flex flex-col items-start px-6 py-4 rounded-lg border border-gray-200 dark:border-gray-700 hover:border-[rgb(var(--color-primary-accent,var(--color-primary-500)))] hover:shadow-md transition-all group text-left"
         >
-          <span className="text-xs font-semibold text-gray-500 dark:text-gray-400 group-hover:text-emerald-500 transition-colors uppercase tracking-wider mb-1">
-            &laquo; Previous
+          <span className="text-xs font-semibold text-gray-500 dark:text-gray-400 group-hover:text-[rgb(var(--color-primary-accent,var(--color-primary-600)))] transition-colors uppercase tracking-wider mb-1">
+            &laquo; {translate('course.previous')}
           </span>
-          <span className="text-lg font-medium text-emerald-600 dark:text-emerald-400 group-hover:text-emerald-700 transition-colors">
+          <span className="text-lg font-medium text-[rgb(var(--color-primary-accent,var(--color-primary-600)))] transition-colors">
             {previousLesson.title}
           </span>
         </button>
@@ -227,12 +343,12 @@ export function LessonNavigation({
       {nextLesson ? (
         <button
           onClick={onNext}
-          className="flex flex-col items-end px-6 py-4 rounded-lg border border-gray-200 dark:border-gray-700 hover:border-emerald-500 dark:hover:border-emerald-500 hover:shadow-md transition-all group text-right"
+          className="flex flex-col items-end px-6 py-4 rounded-lg border border-gray-200 dark:border-gray-700 hover:border-[rgb(var(--color-primary-accent,var(--color-primary-500)))] hover:shadow-md transition-all group text-right"
         >
-          <span className="text-xs font-semibold text-gray-500 dark:text-gray-400 group-hover:text-emerald-500 transition-colors uppercase tracking-wider mb-1">
-            Next &raquo;
+          <span className="text-xs font-semibold text-gray-500 dark:text-gray-400 group-hover:text-[rgb(var(--color-primary-accent,var(--color-primary-600)))] transition-colors uppercase tracking-wider mb-1">
+            {translate('course.next')} &raquo;
           </span>
-          <span className="text-lg font-medium text-emerald-600 dark:text-emerald-400 group-hover:text-emerald-700 transition-colors">
+          <span className="text-lg font-medium text-[rgb(var(--color-primary-accent,var(--color-primary-600)))] transition-colors">
             {nextLesson.title}
           </span>
         </button>

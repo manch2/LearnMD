@@ -1,6 +1,8 @@
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useContext, useEffect, useId, useRef } from 'react';
 import { getTranslatedString } from '@learnmd/core';
 import { useI18n } from '../hooks';
+import { QuizLifecycleContext } from './quizLifecycle';
+import { focusRing, primaryBar, primaryButton, primaryText, primaryTint, primaryBorder } from './themeClasses';
 
 export interface QuizQuestion {
   id: string;
@@ -36,7 +38,16 @@ export interface QuizAnswer {
   correct: boolean;
 }
 
+const normalizeText = (value: string) => value.trim().toLowerCase();
+
+function isCorrectAnswer(question: QuizQuestion, answer: string): boolean {
+  const accepted = Array.isArray(question.correctAnswer) ? question.correctAnswer : [question.correctAnswer];
+  if (question.type !== 'input') return accepted.includes(answer);
+  return accepted.some((value) => normalizeText(String(value)) === normalizeText(answer));
+}
+
 export function Quiz({
+  id,
   questions,
   passingScore = 70,
   allowRetry = true,
@@ -58,6 +69,30 @@ export function Quiz({
       : null
   );
 
+  const lifecycle = useContext(QuizLifecycleContext);
+  const [checking, setChecking] = useState(false);
+  const [blockedMessage, setBlockedMessage] = useState<string | null>(null);
+  const checkingRef = useRef(false);
+  const inputId = useId();
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  // Completion can be read from storage after mounting. An attempt the user has
+  // already started is left alone.
+  useEffect(() => {
+    if (!initialCompleted || answers.length > 0 || selectedAnswer !== null) return;
+    setQuizCompleted(true);
+    setResults({ score: initialScore, totalQuestions: questions.length, passed: initialScore >= passingScore, answers: [] });
+    // Only a change in completion matters here.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialCompleted]);
+
   const currentQuestion = questions[currentQuestionIndex];
   const isLastQuestion = currentQuestionIndex === questions.length - 1;
 
@@ -77,21 +112,15 @@ export function Quiz({
   );
 
   const handleAnswerSelect = (answer: string) => {
-    if (submitted) return;
+    if (submitted || checking) return;
     setSelectedAnswer(answer);
   };
 
-  const handleSubmitAnswer = () => {
-    if (!selectedAnswer || submitted) return;
-
-    const isCorrect = Array.isArray(currentQuestion.correctAnswer)
-      ? currentQuestion.correctAnswer.includes(selectedAnswer)
-      : selectedAnswer === currentQuestion.correctAnswer;
-
+  const evaluateAnswer = (answer: string) => {
     const newAnswer: QuizAnswer = {
       questionId: currentQuestion.id,
-      selectedAnswer,
-      correct: isCorrect,
+      selectedAnswer: answer,
+      correct: isCorrectAnswer(currentQuestion, answer),
     };
 
     const newAnswers = [...answers, newAnswer];
@@ -103,8 +132,41 @@ export function Quiz({
       const finalResults = calculateScore(newAnswers);
       setResults(finalResults);
       setQuizCompleted(true);
-      onComplete?.(finalResults);
+      if (lifecycle) {
+        // Listeners hear about the attempt before the lesson is marked complete.
+        void lifecycle
+          .afterAttempt({ quizId: id, score: finalResults.score, passed: finalResults.passed })
+          .catch(console.error)
+          .then(() => onComplete?.(finalResults));
+      } else {
+        onComplete?.(finalResults);
+      }
     }
+  };
+
+  const handleSubmitAnswer = () => {
+    const answer = currentQuestion.type === 'input' ? selectedAnswer?.trim() : selectedAnswer;
+    if (!answer || submitted || checkingRef.current) return;
+
+    if (!lifecycle || answers.length > 0) {
+      evaluateAnswer(answer);
+      return;
+    }
+
+    // Ask before revealing anything about the answer.
+    checkingRef.current = true;
+    setChecking(true);
+    setBlockedMessage(null);
+    void lifecycle
+      .beforeAttempt(id)
+      .catch(() => ({ allow: false, message: undefined }))
+      .then((verdict) => {
+        checkingRef.current = false;
+        if (!mountedRef.current) return;
+        setChecking(false);
+        if (verdict.allow) evaluateAnswer(answer);
+        else setBlockedMessage(verdict.message || translate('quiz.attempt_blocked'));
+      });
   };
 
   const handleNextQuestion = () => {
@@ -122,11 +184,12 @@ export function Quiz({
     setShowExplanation(false);
     setQuizCompleted(false);
     setResults(null);
+    setBlockedMessage(null);
   };
 
   if (quizCompleted && results) {
     return (
-      <div className="bg-white dark:bg-[#202124] shadow-md border border-gray-200 dark:border-gray-800 rounded-xl p-8 my-8 transition-colors">
+      <div data-learnmd-quiz="" className="bg-[rgb(var(--bg-primary))] shadow-md border border-gray-200 dark:border-gray-800 rounded-xl p-8 my-8 transition-colors">
         <div className="text-center mb-8">
           <div
             className={`inline-flex items-center justify-center w-24 h-24 rounded-full mb-6 ${results.passed
@@ -154,10 +217,10 @@ export function Quiz({
               </svg>
             )}
           </div>
-          <h3 className="text-3xl font-extrabold mb-3 text-slate-900 dark:text-white">
+          <h2 className="text-3xl font-extrabold !mt-0 mb-3 text-slate-900 dark:text-white">
             {results.passed ? translate('quiz.congratulations') || 'Congratulations!' : translate('quiz.keep_trying') || 'Keep Trying!'}
-          </h3>
-          <p className="text-5xl font-black mb-3 text-emerald-600 dark:text-emerald-500">{results.score}%</p>
+          </h2>
+          <p className={`text-5xl font-black mb-3 ${primaryText}`}>{results.score}%</p>
           <p className="text-lg font-medium text-slate-500 dark:text-gray-400">
             {results.answers.filter((a) => a.correct).length} {translate('quiz.of')} {results.totalQuestions} {translate('quiz.correct') || 'correct'}
           </p>
@@ -165,7 +228,7 @@ export function Quiz({
 
         {showCorrectAnswers && (
           <div className="space-y-4 mb-8">
-            <h4 className="text-xl font-bold border-b border-gray-200 dark:border-gray-800 pb-2 mb-4 text-slate-800 dark:text-white">{translate('quiz.review_answers') || 'Review Answers'}</h4>
+            <h3 className="text-xl font-bold border-b border-gray-200 dark:border-gray-800 pb-2 mb-4 text-slate-800 dark:text-white">{translate('quiz.review_answers') || 'Review Answers'}</h3>
             {results.answers.map((answer, index) => {
               const question = questions.find((q) => q.id === answer.questionId);
               return (
@@ -207,7 +270,7 @@ export function Quiz({
         )}
 
         {allowRetry && !results.passed && (
-          <button onClick={handleRetry} className="w-full py-4 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 font-bold hover:bg-slate-800 dark:hover:bg-gray-100 transition-colors shadow-sm">
+          <button onClick={handleRetry} className={`w-full py-4 rounded-xl font-bold transition-colors shadow-sm ${primaryButton}`}>
             {translate('quiz.retry') || 'Try Again'}
           </button>
         )}
@@ -216,29 +279,63 @@ export function Quiz({
   }
 
   return (
-    <div className="bg-white dark:bg-[#202124] shadow-sm border border-gray-200 dark:border-gray-800 rounded-xl p-6 lg:p-8 my-8 transition-colors">
+    <div data-learnmd-quiz="" className="bg-[rgb(var(--bg-primary))] shadow-sm border border-gray-200 dark:border-gray-800 rounded-xl p-6 lg:p-8 my-8 transition-colors">
       <div className="mb-6">
         <div className="flex justify-between items-end mb-3">
           <span className="text-sm font-bold uppercase tracking-wider text-slate-500 dark:text-gray-400">
             {translate('quiz.question')} {currentQuestionIndex + 1} {translate('quiz.of')} {questions.length}
           </span>
           {currentQuestion.points && (
-            <span className="bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-400 text-xs font-bold px-3 py-1 rounded-full">{currentQuestion.points} pts</span>
+            <span className="text-xs font-bold px-3 py-1 rounded-full bg-[rgb(var(--color-primary-100))] text-[rgb(var(--color-primary-accent,var(--color-primary-600)))]">{currentQuestion.points} pts</span>
           )}
         </div>
         <div className="h-2 w-full bg-gray-100 dark:bg-gray-800 rounded-full overflow-hidden">
           <div
-            className="h-full bg-emerald-500 rounded-full transition-all duration-500 ease-out"
+            className={`h-full rounded-full transition-all duration-500 ease-out ${primaryBar}`}
             style={{ width: `${((currentQuestionIndex + 1) / questions.length) * 100}%` }}
           />
         </div>
       </div>
 
-      <h3 className="text-2xl font-bold mb-6 text-slate-900 dark:text-white leading-snug">
+      <h2 className="text-2xl font-bold !mt-0 mb-6 text-slate-900 dark:text-white leading-snug">
         {getTranslatedString(currentQuestion.question, currentLanguage)}
-      </h3>
+      </h2>
 
-      <div className="space-y-3 mb-8">
+      {currentQuestion.type === 'input' ? (
+        <form
+          className="mb-8"
+          onSubmit={(event) => {
+            event.preventDefault();
+            handleSubmitAnswer();
+          }}
+        >
+          <label htmlFor={`${inputId}-text`} className="block text-sm font-semibold mb-2 text-slate-700 dark:text-gray-200">
+            {translate('quiz.answer_label')}
+          </label>
+          <input
+            id={`${inputId}-text`}
+            type="text"
+            autoComplete="off"
+            value={selectedAnswer ?? ''}
+            readOnly={submitted || checking}
+            aria-invalid={submitted ? !isCorrectAnswer(currentQuestion, selectedAnswer ?? '') : undefined}
+            onChange={(event) => handleAnswerSelect(event.target.value)}
+            className="w-full p-4 rounded-xl border-2 border-gray-200 dark:border-gray-700 bg-transparent text-slate-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-[rgb(var(--color-primary-accent,var(--color-primary-500)))]"
+          />
+          {submitted && (
+            <p role="status" className="mt-2 font-semibold text-slate-700 dark:text-gray-200">
+              {isCorrectAnswer(currentQuestion, selectedAnswer ?? '')
+                ? translate('quiz.correct')
+                : translate('quiz.incorrect')}
+            </p>
+          )}
+        </form>
+      ) : (
+      <div
+        className="space-y-3 mb-8"
+        role="radiogroup"
+        aria-label={getTranslatedString(currentQuestion.question, currentLanguage)}
+      >
         {currentQuestion.options?.map((option) => {
           const isSelected = selectedAnswer === option.id;
           const isCorrect = Array.isArray(currentQuestion.correctAnswer)
@@ -246,7 +343,7 @@ export function Quiz({
             : currentQuestion.correctAnswer === option.id;
           const label = getTranslatedString(option.label, currentLanguage);
 
-          let className = 'p-4 rounded-xl border-2 cursor-pointer transition-all duration-200';
+          let className = 'block p-4 rounded-xl border-2 cursor-pointer transition-all duration-200 focus-within:ring-2 focus-within:ring-[rgb(var(--color-primary-accent,var(--color-primary-500)))]';
           if (submitted) {
             if (isCorrect) {
               className += ' bg-emerald-50 dark:bg-emerald-900/20 border-emerald-500 dark:border-emerald-500 text-emerald-900 dark:text-emerald-100';
@@ -257,51 +354,65 @@ export function Quiz({
             }
           } else {
             className += isSelected
-              ? ' border-emerald-500 bg-emerald-50/50 dark:bg-emerald-900/10 text-emerald-900 dark:text-emerald-100 shadow-sm'
-              : ' border-gray-200 dark:border-gray-700 hover:border-emerald-400 hover:bg-gray-50 dark:hover:bg-gray-800 text-slate-700 dark:text-gray-200';
+              ? ` ${primaryBorder} ${primaryTint} text-[rgb(var(--text-primary))] shadow-sm`
+              : ' border-gray-200 dark:border-gray-700 hover:border-[rgb(var(--color-primary-accent,var(--color-primary-500)))] hover:bg-gray-50 dark:hover:bg-gray-800 text-slate-700 dark:text-gray-200';
           }
 
           return (
-            <div
-              key={option.id}
-              className={className}
-              onClick={() => handleAnswerSelect(option.id)}
-            >
+            <label key={option.id} className={className}>
+              <input
+                type="radio"
+                className="sr-only"
+                name={`${inputId}-${currentQuestion.id}`}
+                value={option.id}
+                checked={isSelected}
+                disabled={submitted || checking}
+                onChange={() => handleAnswerSelect(option.id)}
+              />
               <div className="flex items-center gap-4">
                 <div
+                  aria-hidden="true"
                   className={`w-6 h-6 rounded-full border-2 flex items-center justify-center transition-colors ${isSelected
-                      ? 'border-emerald-500 bg-emerald-500'
+                      ? `${primaryBorder} ${primaryBar}`
                       : 'border-gray-300 dark:border-gray-600'
                     }`}
                 >
-                  {isSelected && <div className="w-2.5 h-2.5 rounded-full bg-white" />}
+                  {isSelected && <div className="w-2.5 h-2.5 rounded-full bg-[rgb(var(--bg-primary))]" />}
                 </div>
                 <span className="font-medium text-lg">{label}</span>
               </div>
-            </div>
+            </label>
           );
         })}
       </div>
+      )}
 
       {showExplanation && currentQuestion.explanation && (
-        <div className="bg-blue-50 dark:bg-blue-900/20 border-l-4 border-blue-500 rounded-r-lg p-5 mb-8">
-          <p className="text-blue-800 dark:text-blue-200">
+        <div className={`border-l-4 rounded-r-lg p-5 mb-8 bg-[rgb(var(--bg-secondary))] ${primaryBorder}`}>
+          <p className="text-[rgb(var(--text-primary))]">
             <strong className="font-bold">{translate('quiz.explanation')}:</strong> {getTranslatedString(currentQuestion.explanation, currentLanguage)}
           </p>
         </div>
+      )}
+
+      {blockedMessage && (
+        <p role="alert" className="mb-4 p-4 rounded-lg border-l-4 border-rose-500 bg-rose-50 dark:bg-rose-900/20 text-rose-800 dark:text-rose-200">
+          {blockedMessage}
+        </p>
       )}
 
       <div className="flex gap-4">
         {!submitted ? (
           <button
             onClick={handleSubmitAnswer}
-            disabled={!selectedAnswer}
-            className="w-full py-4 rounded-xl bg-emerald-600 text-white font-bold text-lg hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors shadow-sm"
+            type="button"
+            disabled={!selectedAnswer?.trim() || checking}
+            className={`w-full py-4 rounded-xl font-bold text-lg disabled:opacity-50 disabled:cursor-not-allowed transition-colors shadow-sm ${primaryButton}`}
           >
             {translate('quiz.submit') || 'Submit Answer'}
           </button>
         ) : (
-          <button onClick={handleNextQuestion} className="w-full py-4 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 font-bold text-lg hover:bg-slate-800 dark:hover:bg-gray-100 transition-colors shadow-sm">
+          <button type="button" onClick={handleNextQuestion} className={`w-full py-4 rounded-xl font-bold text-lg transition-colors shadow-sm ${primaryButton}`}>
             {isLastQuestion ? translate('quiz.finish') || 'Finish Quiz' : translate('quiz.next_question') || 'Next Question'}
           </button>
         )}

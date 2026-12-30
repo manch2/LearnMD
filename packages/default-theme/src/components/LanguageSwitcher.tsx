@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useI18n } from '../hooks';
+import { primaryFill, primaryText, primaryTint } from './themeClasses';
 
 export interface LanguageSwitcherProps {
   className?: string;
@@ -57,6 +58,9 @@ export function LanguageSwitcher({
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
+  // Nothing to choose from.
+  if (availableLanguages.length < 2) return null;
+
   if (variant === 'buttons') {
     return (
       <div className={`flex gap-1 ${className}`}>
@@ -66,7 +70,7 @@ export function LanguageSwitcher({
             onClick={() => setLanguage(lang)}
             className={`px-3 py-1.5 rounded-md text-sm font-medium transition-colors ${
               currentLanguage === lang
-                ? 'bg-[rgb(var(--color-primary-500))] text-white'
+                ? primaryFill
                 : 'bg-[rgb(var(--bg-tertiary))] text-[rgb(var(--text-secondary))] hover:bg-[rgb(var(--border-color))]'
             }`}
           >
@@ -99,6 +103,8 @@ export function LanguageSwitcher({
   return (
     <div className={`relative ${className}`} ref={dropdownRef}>
       <button
+        type="button"
+        aria-expanded={isOpen}
         onClick={() => setIsOpen(!isOpen)}
         className="flex items-center gap-2 px-3 py-2 rounded-lg bg-[rgb(var(--bg-tertiary))] hover:bg-[rgb(var(--border-color))] transition-colors"
       >
@@ -134,7 +140,7 @@ export function LanguageSwitcher({
               }}
               className={`w-full flex items-center gap-3 px-4 py-2.5 text-left hover:bg-[rgb(var(--bg-tertiary))] transition-colors ${
                 currentLanguage === lang
-                  ? 'bg-[rgb(var(--color-primary-50))] dark:bg-[rgb(var(--color-primary-900))]/30'
+                  ? primaryTint
                   : ''
               }`}
             >
@@ -142,7 +148,7 @@ export function LanguageSwitcher({
               <span className="text-sm font-medium">{languageNames[lang]}</span>
               {currentLanguage === lang && (
                 <svg
-                  className="w-4 h-4 ml-auto text-[rgb(var(--color-primary-500))]"
+                  className={`w-4 h-4 ml-auto ${primaryText}`}
                   fill="none"
                   viewBox="0 0 24 24"
                   stroke="currentColor"

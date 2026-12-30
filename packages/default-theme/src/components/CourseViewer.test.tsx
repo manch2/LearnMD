@@ -39,7 +39,7 @@ describe('CourseViewer', () => {
       </MemoryRouter>
     );
 
-    expect(screen.getAllByText('COURSE 1').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Course 1').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Lesson One').length).toBeGreaterThan(0);
     expect(screen.getByText('Lesson Content')).toBeDefined();
   });

@@ -6,6 +6,7 @@ import { Progress } from './Progress';
 import { VideoEmbed } from './VideoEmbed';
 import { LanguageSwitcher } from './LanguageSwitcher';
 import { CodeBlock } from './CodeBlock';
+import { MDXLink } from './MDXLink';
 
 export const defaultMDXComponents = {
   Callout,
@@ -16,4 +17,5 @@ export const defaultMDXComponents = {
   Paragraph,
   Title,
   pre: CodeBlock,
+  a: MDXLink,
 };
