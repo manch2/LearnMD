@@ -363,13 +363,17 @@ export async function validateCourse(
   };
 }
 
-/** Every course of the project, for `validate` without a course name. */
-export async function validateProject(root: string, options: ValidateOptions = {}) {
-  if (options.lesson) throw new CliError('COURSE_REQUIRED', 'Name the course when using --lesson');
-  const courses: ValidationReport[] = [];
-  for (const course of await listCourses(root)) {
-    if (await readCourseConfig(root, course)) courses.push(await validateCourse(root, course, options));
+/** Several courses at once; every course of the project when none is named. */
+export async function validateProject(root: string, options: ValidateOptions = {}, names: string[] = []) {
+  if (options.lesson) throw new CliError('COURSE_REQUIRED', 'Name exactly one course when using --lesson');
+  const selected = [...new Set(names)];
+  if (selected.length === 0) {
+    for (const course of await listCourses(root)) {
+      if (await readCourseConfig(root, course)) selected.push(course);
+    }
   }
+  const courses: ValidationReport[] = [];
+  for (const course of selected) courses.push(await validateCourse(root, course, options));
   const sum = (key: 'errors' | 'warnings') => courses.reduce((total, report) => total + report[key], 0);
   return { ok: courses.every((report) => report.ok), errors: sum('errors'), warnings: sum('warnings'), courses };
 }

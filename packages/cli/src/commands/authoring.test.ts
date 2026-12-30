@@ -1,3 +1,4 @@
+import Module from 'module';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'fs/promises';
 import { tmpdir } from 'os';
@@ -110,10 +111,20 @@ describe('MDX compiler', () => {
   });
 
   it('says how to enable it when missing', async () => {
-    await apply({ lessons: [{ slug: 'a' }] });
-    const report = await check(words(150));
-    expect(report.mdxCheck).toBe('structural');
-    expect(report.mdxHint).toContain('@mdx-js/rollup');
+    // pnpm sets NODE_PATH to its hoisted packages, where a compiler may be found
+    const nodePath = process.env.NODE_PATH;
+    const refresh = () => (Module as unknown as { _initPaths(): void })._initPaths();
+    delete process.env.NODE_PATH;
+    refresh();
+    try {
+      await apply({ lessons: [{ slug: 'a' }] });
+      const report = await check(words(150));
+      expect(report.mdxCheck).toBe('structural');
+      expect(report.mdxHint).toContain('@mdx-js/rollup');
+    } finally {
+      if (nodePath !== undefined) process.env.NODE_PATH = nodePath;
+      refresh();
+    }
   });
 });
 

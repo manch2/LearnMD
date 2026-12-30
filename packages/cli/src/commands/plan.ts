@@ -126,17 +126,18 @@ function printReport(report: ValidationReport) {
 }
 
 export async function validateCommand(
-  course: string | undefined,
+  courses: string[],
   options: JsonOption & { lesson?: string; checkLinks?: boolean }
 ) {
   const settings = { lesson: options.lesson, checkLinks: options.checkLinks };
-  if (course) {
-    await run(options, () => validateCourse(process.cwd(), course, settings), printReport, (report) => !report.ok);
+  // One course keeps its own report; none or several give one per course.
+  if (courses.length === 1) {
+    await run(options, () => validateCourse(process.cwd(), courses[0], settings), printReport, (report) => !report.ok);
     return;
   }
   await run(
     options,
-    () => validateProject(process.cwd(), settings),
+    () => validateProject(process.cwd(), settings, courses),
     (result) => {
       if (result.courses.length === 0) console.log('No courses found in courses/');
       result.courses.forEach(printReport);

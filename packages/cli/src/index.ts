@@ -125,8 +125,8 @@ program
 
 program
   .command('validate')
-  .description('Check written lessons, of one course or of all')
-  .argument('[course]', 'Course name (all courses when omitted)')
+  .description('Check written lessons of the named courses, or of all')
+  .argument('[course...]', 'Course names (all courses when omitted)')
   .option('--lesson <slug>', 'Only this lesson')
   .option('--check-links', 'Also request external links (needs the network)')
   .option('--json', 'Machine-readable output')
@@ -152,15 +152,20 @@ program
   .option('--json', 'Machine-readable output')
   .action(doneCommand);
 
-const exportGroup = program.command('export').description('Export a course to another format');
+const exportGroup = program.command('export').description('Export courses to another format');
 exportGroup
   .command('scorm')
-  .description('Export a course as a SCORM package')
-  .argument('[course]', 'Course name')
-  .option('-o, --out <file>', 'Output zip file')
+  .description('Export the selected courses as SCORM packages')
+  .argument('[course...]', 'Courses to export (asks in a terminal when omitted)')
+  .option('--all', 'Export every course')
+  .option('--combined', 'One package with a unit per course, instead of one package per course')
+  .option('--out-dir <dir>', 'Folder for the packages (default "scorm")')
+  .option('-o, --out <file>', 'Zip file name; one course or --combined only')
   .option('--scorm-version <version>', 'SCORM version: 1.2 or 2004', '1.2')
-  .option('--title <title>', 'Package title')
+  .option('--title <title>', 'Package title; one course or --combined only')
   .option('--dist <dir>', 'Use an existing build instead of building the project')
+  .option('--force', 'Export even if validation finds errors')
+  .option('-n, --non-interactive', 'Never prompt')
   .option('--json', 'Machine-readable output')
   .action(exportScormCommand);
 
