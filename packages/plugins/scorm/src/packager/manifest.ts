@@ -12,17 +12,26 @@ export function escapeXml(value: string): string {
 }
 
 const toHref = (path: string) => escapeXml(path.split('/').map(encodeURIComponent).join('/'));
+const toId = (value: string) => `learnmd-${value.replace(/[^A-Za-z0-9_.-]/g, '-')}`;
 
-export interface ManifestInput {
-  version: ScormVersion;
+export interface ManifestSco {
   courseId: string;
   title: string;
   launch: string;
   files: string[];
 }
 
-export function createManifest({ version, courseId, title, launch, files }: ManifestInput): string {
-  const id = `learnmd-${courseId.replace(/[^A-Za-z0-9_.-]/g, '-')}`;
+export interface ManifestInput {
+  version: ScormVersion;
+  /** Title of the whole package. */
+  title: string;
+  /** One per course, in the order the LMS shows them. */
+  scos: ManifestSco[];
+}
+
+export function createManifest({ version, title, scos }: ManifestInput): string {
+  const several = scos.length > 1;
+  const id = toId(several ? `package-${scos.map((sco) => sco.courseId).join('_')}` : scos[0].courseId);
   const v12 = version === '1.2';
   const namespaces = v12
     ? [
@@ -37,6 +46,13 @@ export function createManifest({ version, courseId, title, launch, files }: Mani
         'xmlns:imsss="http://www.imsglobal.org/xsd/imsss"',
       ];
   const scormType = v12 ? 'scormtype' : 'scormType';
+  const itemId = (sco: ManifestSco) => (several ? toId(`${sco.courseId}-item`) : `${id}-item`);
+  const resourceId = (sco: ManifestSco) => (several ? toId(`${sco.courseId}-res`) : `${id}-res`);
+  // 2004 offers no navigation between activities unless the organization asks for it.
+  const sequencing =
+    several && !v12
+      ? '\n      <imsss:sequencing>\n        <imsss:controlMode choice="true" flow="true"/>\n      </imsss:sequencing>'
+      : '';
 
   return `<?xml version="1.0" encoding="UTF-8"?>
 <manifest identifier="${id}" version="1.0"
@@ -48,15 +64,23 @@ export function createManifest({ version, courseId, title, launch, files }: Mani
   <organizations default="${id}-org">
     <organization identifier="${id}-org">
       <title>${escapeXml(title)}</title>
-      <item identifier="${id}-item" identifierref="${id}-res" isvisible="true">
-        <title>${escapeXml(title)}</title>
-      </item>
+${scos
+  .map(
+    (sco) => `      <item identifier="${itemId(sco)}" identifierref="${resourceId(sco)}" isvisible="true">
+        <title>${escapeXml(sco.title)}</title>
+      </item>`
+  )
+  .join('\n')}${sequencing}
     </organization>
   </organizations>
   <resources>
-    <resource identifier="${id}-res" type="webcontent" adlcp:${scormType}="sco" href="${toHref(launch)}">
-${files.map((file) => `      <file href="${toHref(file)}"/>`).join('\n')}
-    </resource>
+${scos
+  .map(
+    (sco) => `    <resource identifier="${resourceId(sco)}" type="webcontent" adlcp:${scormType}="sco" href="${toHref(sco.launch)}">
+${sco.files.map((file) => `      <file href="${toHref(file)}"/>`).join('\n')}
+    </resource>`
+  )
+  .join('\n')}
   </resources>
 </manifest>
 `;

@@ -26,6 +26,11 @@ const UNAVAILABLE = {
   es: 'No se pudo iniciar la conexión con el LMS: tu avance no quedará registrado. Cierra el curso y ábrelo de nuevo.',
 };
 
+const REVIEW = {
+  en: 'You are reviewing the course: this visit is not recorded. To take it again, start a new attempt in the learning platform.',
+  es: 'Estás repasando el curso: esta visita no queda registrada. Para repetirlo, inicia un nuevo intento en la plataforma.',
+};
+
 function launchCourseId(): string | undefined {
   const match = /^#\/courses\/([^/?#]+)/.exec(window.location?.hash ?? '');
   try {
@@ -90,14 +95,17 @@ export class ScormPlugin extends BasePlugin {
     const session = this.connect();
     if (!session) return;
     const { runtime } = session;
-    if (!runtime) {
+    const notify = (id: string, level: 'info' | 'warning', text: { en: string; es: string }) =>
       void ctx.emit?.(HOOKS.NOTIFY, {
-        id: 'scorm-unavailable',
-        level: 'warning',
-        message: ctx.i18n.currentLanguage.startsWith('es') ? UNAVAILABLE.es : UNAVAILABLE.en,
+        id,
+        level,
+        message: ctx.i18n.currentLanguage.startsWith('es') ? text.es : text.en,
       });
+    if (!runtime) {
+      notify('scorm-unavailable', 'warning', UNAVAILABLE);
       return;
     }
+    if (runtime.review) notify('scorm-review', 'info', REVIEW);
 
     ctx.registerHook(HOOKS.LESSON_START, (data) => {
       const { courseId, lessonSlug } = data as { courseId: string; lessonSlug: string };

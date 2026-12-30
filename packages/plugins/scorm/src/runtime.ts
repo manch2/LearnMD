@@ -132,6 +132,11 @@ export class ScormRuntime {
     else this.storage.restoreCache();
   }
 
+  /** Review and browse visits are not recorded. */
+  get review(): boolean {
+    return this.connection.readOnly;
+  }
+
   /** The course may only be known once the learner opens it. */
   private bind(courseId: string): void {
     if (this.courseId) return;
@@ -206,9 +211,11 @@ export class ScormRuntime {
     this.connection.set('cmi.suspend_data', data);
 
     const score = averageScore(progress) ?? this.restoredScore;
-    // Core sets completedAt only when every current lesson is done.
+    // Core sets completedAt only when every current lesson is done. Until then no score is
+    // sent: the average of some quizzes would read as the grade of the course. It is kept
+    // in suspend_data meanwhile.
     const done = progress.completedAt !== undefined;
-    this.writeScore(score);
+    if (done) this.writeScore(score);
     this.writeStatus(done, score);
     this.writeExit();
   }

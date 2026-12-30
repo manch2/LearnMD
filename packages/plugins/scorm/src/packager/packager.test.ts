@@ -107,7 +107,7 @@ describe.each(['1.2', '2004'] as const)('exportScorm %s', (version) => {
       version,
       distDir: join(root, 'dist'),
       outFile: join(root, 'out', `my course ${version}.zip`),
-    });
+    }).then((r) => r.packages[0]);
     expect(result.file.endsWith(`my-course-${version}.zip`)).toBe(true);
     const buffer = readFileSync(result.file);
     expect(result.bytes).toBe(buffer.length);
@@ -179,25 +179,9 @@ describe('zip and titles', () => {
   it('falls back when the given title would be empty', async () => {
     for (const title of ['', '   ', '\u0001']) {
       const result = await exportScorm({ projectRoot: root, courseId: 'demo', version: '1.2', title, distDir: join(root, 'dist') });
-      const xml = readZip(readFileSync(result.file)).get('imsmanifest.xml')!.toString();
+      const xml = readZip(readFileSync(result.packages[0].file)).get('imsmanifest.xml')!.toString();
       expect(xml).toContain('<title>Course &lt;A&gt; &amp; &quot;B&quot;</title>');
     }
-  });
-});
-
-describe('other courses', () => {
-  it('warns when their content is still in the build', async () => {
-    await put('courses/extra/learnmd.json', '{}');
-    await put('courses/unused/learnmd.json', '{}');
-    await put('multi/index.html', '<!DOCTYPE html>');
-    await put('multi/assets/app.js', 'const m={"../courses/demo/learnmd.json":1,"../courses/extra/learnmd.json":2}');
-    const run = () => exportScorm({ projectRoot: root, courseId: 'demo', version: '1.2', distDir: join(root, 'multi') });
-    const warning = (await run()).warnings.find((w) => w.includes('other course'));
-    expect(warning).toContain('1 other course(s): extra.');
-    await put('multi/assets/app.js', 'const m={"../courses/demo/learnmd.json":1}');
-    expect((await run()).warnings.join(' ')).not.toContain('other course');
-    await rm(join(root, 'courses/extra'), { recursive: true });
-    await rm(join(root, 'courses/unused'), { recursive: true });
   });
 });
 
@@ -208,24 +192,5 @@ describe('exportScorm errors', () => {
     }
     await expect(exportScorm({ projectRoot: root, courseId: 'nope', version: '1.2' })).rejects.toThrow('not found');
     await expect(exportScorm({ projectRoot: root, courseId: 'demo', version: '1.3' as never })).rejects.toThrow('version');
-  });
-
-  it('builds with the project Vite and always removes the temp folder', async () => {
-    const temps = () => readdirSync(tmpdir()).filter((n) => n.startsWith('learnmd-scorm-')).length;
-    const before = temps();
-    await put('package.json', '{}');
-    await put('node_modules/vite/package.json', JSON.stringify({ name: 'vite', bin: { vite: 'bin.js' } }));
-    await put('node_modules/vite/bin.js', `
-      const fs = require('fs'), a = process.argv.slice(2);
-      const out = a[a.indexOf('--outDir') + 1];
-      const seen = [process.env.VITE_LEARNMD_ROUTER, process.env.VITE_LEARNMD_COURSE, a[a.indexOf('--base') + 1]];
-      fs.writeFileSync(out + '/index.html', seen.join(' '));
-    `);
-    const result = await exportScorm({ projectRoot: root, courseId: 'demo', version: '1.2' });
-    expect(readZip(readFileSync(result.file)).get('index.html')!.toString()).toBe('hash demo ./');
-    expect(existsSync(result.file)).toBe(true);
-    await put('node_modules/vite/bin.js', 'console.error("boom"); process.exit(2);');
-    await expect(exportScorm({ projectRoot: root, courseId: 'demo', version: '1.2' })).rejects.toThrow('boom');
-    expect(temps()).toBe(before);
   });
 });

@@ -291,7 +291,8 @@ describe.each(['1.2', '2004'] as const)('SCORM %s', (version) => {
     await app.emit(HOOKS.AFTER_QUIZ_SUBMIT, { courseId: 'gh', lessonSlug: 'quiz', score: 40, passed: false });
     await app.emit(HOOKS.AFTER_QUIZ_SUBMIT, { courseId: 'gh', lessonSlug: 'quiz', score: 20, passed: false });
     await tick();
-    expect(fake.values[raw]).toBe('40');
+    expect(fake.values[raw]).toBeUndefined();
+    expect(decodeProgress(fake.values['cmi.suspend_data'])?.score).toBe(40);
     expect(fake.values[status]).toBe('incomplete');
     window.dispatchEvent(new Event('pagehide'));
   });
@@ -329,6 +330,48 @@ describe.each(['1.2', '2004'] as const)('SCORM %s', (version) => {
     await tick();
     window.dispatchEvent(new Event('pagehide'));
     expect(fake.calls).toEqual(['Initialize', 'Finish']);
+  });
+
+  it('sends the score only when the course is complete, also after resuming', async () => {
+    const fake = fakeApi(version);
+    const app = launch(fake, version);
+    await app.ready;
+    await app.completeLesson('gh', 'quiz', { totalLessons: 2, score: 100, passed: true });
+    await tick();
+    window.dispatchEvent(new Event('pagehide'));
+    expect(fake.written.some((key) => key.includes('score'))).toBe(false);
+    expect(decodeProgress(fake.values['cmi.suspend_data'])?.score).toBe(100);
+
+    const again = fakeApi(version, { ...fake.values });
+    const resumed = launch(again, version);
+    await resumed.ready;
+    await resumed.completeLesson('gh', 'end', { totalLessons: 2 });
+    await tick();
+    expect(again.values[raw]).toBe('100');
+  });
+
+  it('reports a completion reconciled outside completeLesson', async () => {
+    const fake = fakeApi(version);
+    const app = launch(fake, version, { completion: 'passed' });
+    await app.ready;
+    await app.completeLesson('gh', 'quiz', { totalLessons: 2, score: 90, passed: true });
+    await tick();
+    expect(fake.values[status]).toBe('incomplete');
+    // The other lesson was withdrawn from the course.
+    expect(await app.reconcileCompletion('gh', ['quiz'])).toBe(true);
+    await tick();
+    expect(fake.values[v12 ? status : 'cmi.success_status']).toBe('passed');
+    expect(fake.values[status]).toBe(v12 ? 'passed' : 'completed');
+    expect(fake.values[raw]).toBe('90');
+  });
+
+  it.each(['review', 'browse', 'normal'])('announces in %s mode whether the visit counts', async (value) => {
+    const app = launch(fakeApi(version, { [mode]: value }), version);
+    const notices: unknown[] = [];
+    app.on(HOOKS.NOTIFY, (notice) => notices.push(notice));
+    await app.ready;
+    const expected = value === 'normal' ? [] : [expect.objectContaining({ id: 'scorm-review', level: 'info' })];
+    expect(notices).toEqual(expected);
   });
 
   it('keeps suspending a failed attempt', async () => {
@@ -440,10 +483,11 @@ describe.each(['1.2', '2004'] as const)('SCORM %s', (version) => {
       app.emit(HOOKS.AFTER_QUIZ_SUBMIT, { courseId: 'gh', lessonSlug: 'quiz', score, passed: false });
     await attempt(-5);
     await tick();
-    expect(fake.values[raw]).toBe('0');
+    expect(decodeProgress(fake.values['cmi.suspend_data'])?.score).toBe(0);
     await attempt(90);
     await attempt(NaN);
     await app.completeLesson('gh', 'quiz', { totalLessons: 2, score: 20, passed: true });
+    await app.completeLesson('gh', 'end', { totalLessons: 2 });
     await tick();
     expect(fake.values[raw]).toBe('90');
     expect(decodeProgress(fake.values['cmi.suspend_data'])?.lessons[0].score).toBe(90);
