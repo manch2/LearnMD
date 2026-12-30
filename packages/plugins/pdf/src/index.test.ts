@@ -16,17 +16,20 @@ const text = vi.fn();
 const line = vi.fn();
 
 vi.mock('jspdf', () => ({
-  jsPDF: vi.fn(() => ({
-    addImage,
-    save,
-    setLineWidth,
-    rect,
-    setFont,
-    setFontSize,
-    setTextColor,
-    text,
-    line,
-  })),
+  // A regular function, because the plugin calls it with `new`.
+  jsPDF: vi.fn(function () {
+    return {
+      addImage,
+      save,
+      setLineWidth,
+      rect,
+      setFont,
+      setFontSize,
+      setTextColor,
+      text,
+      line,
+    };
+  }),
 }));
 
 vi.mock('html2canvas', () => ({

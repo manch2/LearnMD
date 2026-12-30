@@ -29,17 +29,17 @@
     "listr2": "^8.0.0",
     "marked": "^12.0.0",
     "minisearch": "^6.3.0",
-    "vite": "^5.1.0"
+    "vite": "^6.4.6"
   },
   "devDependencies": {
     "@types/fs-extra": "^11.0.4",
     "@types/inquirer": "^9.0.7",
     "@types/node": "^20.11.0",
-    "@vitest/coverage-v8": "^1.3.0",
+    "@vitest/coverage-v8": "^4.1.0",
     "eslint-plugin-import": "^2.32.0",
     "eslint-plugin-security": "^4.0.0",
     "typescript": "^5.4.0",
-    "vitest": "^1.3.0"
+    "vitest": "^4.1.0"
   },
   "keywords": [
     "learnmd",
