@@ -178,6 +178,28 @@ export function createLearnMD(config: LearnMDConfig = {}) {
     return pluginsRegistry.evaluateGuards(request);
   };
 
+  /**
+   * Marks a course as finished when every current lesson is done but nobody said so:
+   * two devices that each completed a part, or a pending lesson that left the course.
+   * Themes call it after reading progress. Returns true when it changed something.
+   */
+  const reconcileCompletion = async (courseId: string, lessons: string[]): Promise<boolean> => {
+    if (lessons.length === 0) return false;
+    const progress = await storage.getCourseProgress(courseId);
+    if (!progress || progress.completedAt) return false;
+    if (!lessons.every((slug) => progress.completedLessons.includes(slug))) return false;
+
+    // Same value on every device, so merging copies of the progress stays stable
+    const finished = lessons.map((slug) => progress.lessons[slug]?.completedAt ?? 0);
+    progress.completedAt = Math.max(...finished) || Date.now();
+    progress.totalLessons = lessons.length;
+    progress.progressPercentage = 100;
+    await storage.saveCourseProgress(progress);
+    await emit(HOOKS.PROGRESS_UPDATE, progress);
+    await emit(HOOKS.COURSE_COMPLETE, { courseId });
+    return true;
+  };
+
   // Unified orchestration method
   const completeLesson = async (courseId: string, lessonSlug: string, options?: CompleteLessonOptions) => {
      await storage.completeLesson(courseId, lessonSlug, options?.score, options?.passed);
@@ -221,6 +243,7 @@ export function createLearnMD(config: LearnMDConfig = {}) {
     router,
     plugins: pluginsRegistry,
     completeLesson,
+    reconcileCompletion,
     ready,
     emit,
     on,

@@ -86,6 +86,24 @@ describe('extension points', () => {
     expect(done).toHaveBeenCalledOnce();
   });
 
+  it('finishes a course whose lessons were completed on different devices', async () => {
+    const storage = memoryStorage();
+    const app = createLearnMD({ gamification: false, storage });
+    const done = vi.fn();
+    app.on(HOOKS.COURSE_COMPLETE, done);
+    const lesson = (lessonSlug: string, completedAt: number) => ({ lessonSlug, completed: true, completedAt, timeSpent: 0, lastAccessedAt: completedAt });
+    await storage.saveCourseProgress({
+      courseId: 'a', lessons: { one: lesson('one', 5), two: lesson('two', 9) }, completedLessons: ['one', 'two'],
+      totalPoints: 0, badges: [], startedAt: 1, lastAccessedAt: 9,
+    });
+    expect(await app.reconcileCompletion('a', ['one', 'two', 'three'])).toBe(false);
+    expect(await app.reconcileCompletion('a', [])).toBe(false);
+    expect(await app.reconcileCompletion('a', ['one', 'two'])).toBe(true);
+    expect((await storage.getCourseProgress('a'))?.completedAt).toBe(9);
+    expect(await app.reconcileCompletion('a', ['one', 'two'])).toBe(false);
+    expect(done).toHaveBeenCalledOnce();
+  });
+
   it('delivers notifications sent before anyone was listening, once', async () => {
     const app = createLearnMD({ gamification: false, storage: memoryStorage() });
     await app.emit(HOOKS.NOTIFY, { level: 'info', message: 'early' });
