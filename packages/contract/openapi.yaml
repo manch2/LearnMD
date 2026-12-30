@@ -1,0 +1,688 @@
+openapi: 3.1.0
+info:
+  title: LearnMD Backend Contract
+  version: '0.1'
+  summary: The HTTP API an organization implements so that a LearnMD site can use its backend.
+  license:
+    name: MIT
+    identifier: MIT
+  description: |
+    LearnMD is a static, client-side learning framework. It ships no server. A connector
+    plugin in the browser talks to a backend that each organization builds, in any language,
+    by implementing this document.
+
+    **Versioning.** `info.version` and the `contract` field of the discovery document hold the
+    contract version. While the major version is 0, the minor version must match exactly: a
+    client built for 0.1 works only with a 0.1 backend.
+
+    **Capabilities.** The discovery document lists the capabilities the backend supports
+    (`session`, `access`, `progress`, `events`, `attempts`). The client uses only those.
+    Operations of a capability that is not announced may answer 404. Operations are grouped
+    by tag, and each tag except `discovery` is named after its capability. `badges` is
+    reserved and is not specified in this version.
+
+    **Base URL.** Every path, including `/.well-known/learnmd.json`, is relative to the base
+    URL configured in the connector.
+
+    **Authentication.** The session is a cookie that the backend sets after its own sign-in
+    flow (OpenID Connect, SAML, or anything else). Discovery, session, logout and access work
+    without a session. Every other operation needs one and answers `401` with code
+    `unauthenticated` without it.
+
+    **Contract header.** Every state-changing request (`POST`, `PUT`) carries the
+    `X-LearnMD-Contract` header. A backend must reject a state-changing request without it
+    with `400` and code `missing-contract-header`, and must not apply it. Because it is a
+    custom header, it forces a CORS preflight, so other origins cannot forge these requests.
+    Its value is the client's contract version. It is checked before the session: an
+    anonymous request without it gets `400`, not `401`. An empty value counts as missing. In
+    0.1 any non-empty value is accepted; clients compare versions through discovery.
+
+    **Errors.** Every error response uses the `ErrorResponse` schema.
+
+    **Forbidden courses.** A signed-in user without access to a course gets `403` with code
+    `forbidden` when reading or writing its progress or attempts. Events are never rejected
+    for that reason, so one course cannot block a batch.
+
+    **Limits.** A backend may answer `429` to rate limit and `413` to an oversized request
+    body, both with an `ErrorResponse`.
+
+    **CORS.** When the site and the backend are on different origins, the backend answers
+    with `Access-Control-Allow-Origin` set to the specific allowed origin (never `*`) and
+    `Access-Control-Allow-Credentials: true` and `Vary: Origin`. It answers preflight
+    requests without requiring a session, allowing the methods `GET, POST, PUT` and the
+    headers `Content-Type, X-LearnMD-Contract`. Error responses carry the same CORS headers.
+
+    **Data ownership.** Progress, events and attempts belong to the signed-in user. A user
+    never sees or changes another user's data.
+servers:
+  - url: '{baseUrl}'
+    description: Your backend. This is the base URL configured in the LearnMD connector.
+    variables:
+      baseUrl:
+        default: https://learning.example.com/api
+        description: Base URL without a trailing slash.
+tags:
+  - name: discovery
+    description: What the backend supports.
+  - name: session
+    description: Who the user is, and how to sign in and out.
+  - name: access
+    description: Whether the user may open a restricted resource.
+  - name: progress
+    description: Saved course progress, with optimistic concurrency.
+  - name: events
+    description: Notifications of learning activity.
+  - name: attempts
+    description: Quiz attempts and their limit.
+security:
+  - cookieSession: []
+
+paths:
+  /.well-known/learnmd.json:
+    get:
+      tags: [discovery]
+      operationId: getDiscovery
+      summary: Describe the backend
+      description: Public. Returns the contract version and the announced capabilities.
+      security: []
+      responses:
+        '200':
+          description: Discovery document.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Discovery' }
+              examples:
+                full:
+                  value:
+                    contract: '0.1'
+                    name: Example Academy
+                    capabilities: [session, access, progress, events, attempts]
+        '429': { $ref: '#/components/responses/RateLimited' }
+        default: { $ref: '#/components/responses/UnexpectedError' }
+
+  /session:
+    get:
+      tags: [session]
+      operationId: getSession
+      summary: Get the current session
+      description: |
+        Always answers `200`, also for anonymous requests; an anonymous answer is
+        `{ "authenticated": false, "loginUrl": "..." }`.
+
+        The client sends the browser to `loginUrl` after appending a `returnTo` query
+        parameter with the page to come back to. The backend must redirect only to allowed
+        origins; it ignores or rejects any other `returnTo` value.
+      security: []
+      responses:
+        '200':
+          description: The session state.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SessionResponse' }
+              examples:
+                signedIn:
+                  value:
+                    authenticated: true
+                    user: { id: u-123, name: Ada, email: ada@example.com }
+                anonymous:
+                  value:
+                    authenticated: false
+                    loginUrl: https://learning.example.com/api/login
+        '429': { $ref: '#/components/responses/RateLimited' }
+        default: { $ref: '#/components/responses/UnexpectedError' }
+
+  /session/logout:
+    post:
+      tags: [session]
+      operationId: logout
+      summary: End the session
+      description: |
+        Idempotent: answers `204` whether or not there was a session. Ends the session or
+        expires the session cookie. Being state-changing, it requires the contract header;
+        without it the session stays open.
+      security: []
+      parameters:
+        - { $ref: '#/components/parameters/ContractHeader' }
+      responses:
+        '204':
+          description: No session remains.
+          headers:
+            Set-Cookie:
+              description: Expires the session cookie.
+              schema: { type: string }
+              example: learnmd_session=; Max-Age=0; Path=/; HttpOnly; Secure
+        '400': { $ref: '#/components/responses/MissingContractHeader' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        default: { $ref: '#/components/responses/UnexpectedError' }
+
+  /access:
+    get:
+      tags: [access]
+      operationId: checkAccess
+      summary: Decide whether a resource may be opened
+      description: |
+        Always answers `200` with an allow or a deny, also for anonymous requests: an
+        anonymous user asking for a restricted resource gets
+        `{ "allow": false, "reason": "unauthenticated" }`, not a `401`.
+
+        This guard hides content in the browser. Anything included in a static site can
+        still be downloaded, so truly reserved content must be served only with a session.
+      security:
+        - {}
+        - cookieSession: []
+      parameters:
+        - name: kind
+          in: query
+          required: true
+          schema: { $ref: '#/components/schemas/ResourceKind' }
+          example: course
+        - name: path
+          in: query
+          required: true
+          description: Path of the resource within the site.
+          schema: { type: string }
+          example: /courses/onboarding
+        - name: courseId
+          in: query
+          schema: { type: string }
+          example: onboarding
+        - name: lessonSlug
+          in: query
+          schema: { type: string }
+      responses:
+        '200':
+          description: The decision.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AccessResponse' }
+              examples:
+                allowed: { value: { allow: true } }
+                anonymous: { value: { allow: false, reason: unauthenticated, message: Sign in to continue. } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        default: { $ref: '#/components/responses/UnexpectedError' }
+
+  /progress/{courseId}:
+    parameters:
+      - name: courseId
+        in: path
+        required: true
+        description: Course identifier, percent-encoded.
+        schema: { type: string }
+        example: onboarding
+    get:
+      tags: [progress]
+      operationId: getProgress
+      summary: Read the user's progress in a course
+      description: Returns only the signed-in user's progress, as last stored.
+      responses:
+        '200':
+          description: The stored document and its revision.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProgressResponse' }
+              examples:
+                stored: { $ref: '#/components/examples/StoredProgress' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '404':
+          description: Nothing is stored for this user and course (`not-found`).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+              examples:
+                nothing: { value: { error: { code: not-found, message: No progress stored. } } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        default: { $ref: '#/components/responses/UnexpectedError' }
+    put:
+      tags: [progress]
+      operationId: saveProgress
+      summary: Save the user's progress in a course
+      description: |
+        Stores the whole document as sent and returns it with a new `revision`.
+
+        Optimistic concurrency: `baseRevision` is the revision the client last saw. The
+        request is rejected with `409` `revision-conflict` when `baseRevision` is stale,
+        or when it is missing while a document already exists. The `409` body is an
+        `ErrorResponse` plus `current`, the stored `ProgressResponse`, so the client can
+        merge and retry. The check and the write must be atomic: of several concurrent
+        requests with the same `baseRevision`, exactly one succeeds. A `baseRevision` sent
+        when nothing is stored creates the document. Answers `403` `forbidden` when the
+        user is signed in but has no access to that course.
+
+        Answers `400` when `progress.courseId` differs from `courseId` in the path.
+      parameters:
+        - { $ref: '#/components/parameters/ContractHeader' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProgressWrite' }
+            examples:
+              first:
+                summary: First write, no baseRevision
+                value:
+                  progress:
+                    courseId: onboarding
+                    lessons: {}
+                    completedLessons: []
+                    totalPoints: 0
+                    badges: []
+                    startedAt: 1767225600000
+                    lastAccessedAt: 1767225600000
+              update:
+                summary: Update of a known revision
+                value:
+                  baseRevision: '1'
+                  progress:
+                    courseId: onboarding
+                    lessons:
+                      welcome: { lessonSlug: welcome, completed: true, completedAt: 1767225660000, timeSpent: 60, lastAccessedAt: 1767225660000 }
+                    completedLessons: [welcome]
+                    totalPoints: 10
+                    badges: []
+                    startedAt: 1767225600000
+                    lastAccessedAt: 1767225660000
+      responses:
+        '200':
+          description: Saved.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProgressResponse' }
+              examples:
+                saved: { $ref: '#/components/examples/StoredProgress' }
+        '400':
+          description: Invalid body or course mismatch (`bad-request`), or `missing-contract-header`.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+              examples:
+                mismatch: { value: { error: { code: bad-request, message: courseId does not match the path. } } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '409':
+          description: The revision is stale or missing (`revision-conflict`).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RevisionConflictResponse' }
+              examples:
+                conflict:
+                  value:
+                    error: { code: revision-conflict, message: The stored progress changed. }
+                    current:
+                      revision: '2'
+                      progress:
+                        courseId: onboarding
+                        lessons: {}
+                        completedLessons: []
+                        totalPoints: 10
+                        badges: []
+                        startedAt: 1767225600000
+                        lastAccessedAt: 1767225660000
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        default: { $ref: '#/components/responses/UnexpectedError' }
+
+  /events:
+    post:
+      tags: [events]
+      operationId: sendEvents
+      summary: Report learning events
+      description: |
+        Accepts at most 100 events per request; a larger request is rejected with `400` and
+        stores nothing.
+
+        Idempotent by event `id` per user: an id that the user already sent is listed in
+        `duplicated` and is not recorded again. If an id appears twice in one request, the
+        second one counts as duplicated. The same id sent by another user is a different
+        event.
+      parameters:
+        - { $ref: '#/components/parameters/ContractHeader' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EventsWrite' }
+            examples:
+              completion:
+                value:
+                  events:
+                    - { id: 0f8c2c3e-1, type: lesson.completed, courseId: onboarding, lessonSlug: welcome, occurredAt: '2026-01-01T12:00:00Z' }
+      responses:
+        '202':
+          description: Received.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EventsResponse' }
+              examples:
+                first: { value: { accepted: [0f8c2c3e-1], duplicated: [] } }
+                resent: { value: { accepted: [], duplicated: [0f8c2c3e-1] } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        default: { $ref: '#/components/responses/UnexpectedError' }
+
+  /attempts:
+    get:
+      tags: [attempts]
+      operationId: getAttempts
+      summary: Count the user's attempts on a quiz
+      description: |
+        `quizId` is unique within a course. A quiz without a configured limit is unlimited.
+      parameters:
+        - { name: courseId, in: query, required: true, schema: { type: string }, example: onboarding }
+        - { name: quizId, in: query, required: true, schema: { type: string }, example: final-quiz }
+      responses:
+        '200':
+          description: Counters. A quiz with no attempts has `used` 0.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AttemptsResponse' }
+              examples:
+                limited: { value: { used: 1, max: 3, remaining: 2 } }
+                unlimited: { value: { used: 1, max: null, remaining: null } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        default: { $ref: '#/components/responses/UnexpectedError' }
+    post:
+      tags: [attempts]
+      operationId: recordAttempt
+      summary: Record a quiz attempt
+      description: |
+        Answers `201` when the attempt is recorded. Answers `200` when this user already
+        recorded this `id`: nothing changes and the counters are those of the quiz it was
+        recorded for, whatever the rest of the body says, even if no attempts remain. Ids
+        are scoped to the user. `quizId` is unique within a course; `lessonSlug` only says
+        where the attempt was taken. Concurrent attempts never exceed the limit. Answers `409` `attempts-exceeded` for a new id when none remain.
+        The limit is the backend's policy; a quiz without a policy is accepted.
+      parameters:
+        - { $ref: '#/components/parameters/ContractHeader' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AttemptWrite' }
+            examples:
+              attempt:
+                value: { id: 7b1d9a10-1, courseId: onboarding, lessonSlug: final, quizId: final-quiz, score: 80, passed: true, occurredAt: '2026-01-01T12:00:00Z' }
+      responses:
+        '201':
+          description: Recorded.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AttemptsResponse' }
+              examples:
+                recorded: { value: { used: 1, max: 3, remaining: 2 } }
+        '200':
+          description: This id was already recorded.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AttemptsResponse' }
+              examples:
+                retry: { value: { used: 1, max: 3, remaining: 2 } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '409':
+          description: No attempts remain (`attempts-exceeded`).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+              examples:
+                exhausted: { value: { error: { code: attempts-exceeded, message: No attempts remain. } } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '413': { $ref: '#/components/responses/PayloadTooLarge' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        default: { $ref: '#/components/responses/UnexpectedError' }
+
+components:
+  securitySchemes:
+    cookieSession:
+      type: apiKey
+      in: cookie
+      name: learnmd_session
+      description: |
+        Session cookie set by the backend's sign-in flow. The name is the backend's choice.
+        For a cross-origin site use `HttpOnly; Secure; SameSite=None`.
+  parameters:
+    ContractHeader:
+      name: X-LearnMD-Contract
+      in: header
+      required: true
+      description: Contract version of the client. Missing or empty is rejected.
+      schema: { type: string, minLength: 1 }
+      example: '0.1'
+  responses:
+    Forbidden:
+      description: Signed in, but without access to the course (`forbidden`).
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+          examples:
+            example: { value: { error: { code: forbidden, message: No access to this course. } } }
+    PayloadTooLarge:
+      description: The request body is too large.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+          examples:
+            example: { value: { error: { code: payload-too-large, message: Request body too large. } } }
+    RateLimited:
+      description: Too many requests; retry later.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+          examples:
+            example: { value: { error: { code: rate-limited, message: Too many requests. } } }
+    UnexpectedError:
+      description: Any other failure, for example `internal`.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+          examples:
+            internal: { value: { error: { code: internal, message: Unexpected error. } } }
+    BadRequest:
+      description: Invalid request (`bad-request`), or `missing-contract-header` on state-changing requests.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+          examples:
+            invalid: { value: { error: { code: bad-request, message: Invalid request. } } }
+    MissingContractHeader:
+      description: The contract header is missing (`missing-contract-header`).
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+          examples:
+            missing: { value: { error: { code: missing-contract-header, message: X-LearnMD-Contract is required. } } }
+    Unauthenticated:
+      description: No session (`unauthenticated`).
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+          examples:
+            anonymous: { value: { error: { code: unauthenticated, message: Sign in first. } } }
+  examples:
+    StoredProgress:
+      value:
+        revision: '2'
+        progress:
+          courseId: onboarding
+          lessons:
+            welcome: { lessonSlug: welcome, completed: true, completedAt: 1767225660000, timeSpent: 60, lastAccessedAt: 1767225660000 }
+          completedLessons: [welcome]
+          totalPoints: 10
+          badges: []
+          startedAt: 1767225600000
+          lastAccessedAt: 1767225660000
+  schemas:
+    Capability:
+      type: string
+      description: '`badges` is reserved and not specified in this version.'
+      enum: [session, access, progress, events, attempts, badges]
+    Discovery:
+      type: object
+      required: [contract, name, capabilities]
+      properties:
+        contract: { type: string, description: Contract version the backend implements. }
+        name: { type: string, description: Name of the organization or service. }
+        capabilities:
+          type: array
+          items: { $ref: '#/components/schemas/Capability' }
+    SessionUser:
+      type: object
+      required: [id]
+      properties:
+        id: { type: string, description: Stable and unique per user. }
+        name: { type: string }
+        email: { type: string }
+    AuthenticatedSession:
+      type: object
+      required: [authenticated, user]
+      properties:
+        authenticated: { type: boolean, const: true }
+        user: { $ref: '#/components/schemas/SessionUser' }
+    AnonymousSession:
+      type: object
+      required: [authenticated, loginUrl]
+      properties:
+        authenticated: { type: boolean, const: false }
+        loginUrl:
+          type: string
+          format: uri-reference
+          description: Sign-in page, absolute or relative to the base URL. The client appends returnTo.
+    SessionResponse:
+      oneOf:
+        - { $ref: '#/components/schemas/AuthenticatedSession' }
+        - { $ref: '#/components/schemas/AnonymousSession' }
+    ResourceKind:
+      type: string
+      enum: [course, lesson, page]
+    DenyReason:
+      type: string
+      enum: [unauthenticated, forbidden, attempts-exceeded, unavailable]
+    AccessAllowed:
+      type: object
+      required: [allow]
+      properties:
+        allow: { type: boolean, const: true }
+    AccessDenied:
+      type: object
+      required: [allow, reason]
+      properties:
+        allow: { type: boolean, const: false }
+        reason: { $ref: '#/components/schemas/DenyReason' }
+        message: { type: string }
+    AccessResponse:
+      oneOf:
+        - { $ref: '#/components/schemas/AccessAllowed' }
+        - { $ref: '#/components/schemas/AccessDenied' }
+    LessonProgressDocument:
+      type: object
+      required: [lessonSlug, completed, timeSpent, lastAccessedAt]
+      properties:
+        lessonSlug: { type: string }
+        completed: { type: boolean }
+        completedAt: { type: integer, format: int64, description: Milliseconds since the Unix epoch. }
+        quizScore: { type: number }
+        quizPassed: { type: boolean }
+        timeSpent: { type: number }
+        lastAccessedAt: { type: integer, format: int64, description: Milliseconds since the Unix epoch. }
+        points: { type: number }
+    ProgressDocument:
+      type: object
+      required: [courseId, lessons, completedLessons, totalPoints, badges, startedAt, lastAccessedAt]
+      properties:
+        courseId: { type: string }
+        lessons:
+          type: object
+          description: Keyed by lesson slug.
+          additionalProperties: { $ref: '#/components/schemas/LessonProgressDocument' }
+        completedLessons: { type: array, items: { type: string } }
+        totalPoints: { type: number }
+        badges: { type: array, items: { type: string } }
+        startedAt: { type: integer, format: int64 }
+        completedAt: { type: integer, format: int64 }
+        lastAccessedAt: { type: integer, format: int64 }
+        progressPercentage: { type: number }
+        totalLessons: { type: integer }
+    ProgressResponse:
+      type: object
+      required: [progress, revision]
+      properties:
+        progress: { $ref: '#/components/schemas/ProgressDocument' }
+        revision: { type: string, description: Opaque. Changes on every write. }
+    ProgressWrite:
+      type: object
+      required: [progress]
+      properties:
+        progress: { $ref: '#/components/schemas/ProgressDocument' }
+        baseRevision: { type: string, description: Omit only when the client has never seen a stored document. }
+    EventType:
+      type: string
+      enum: [course.started, course.completed, lesson.started, lesson.completed, quiz.submitted]
+    LearningEvent:
+      type: object
+      required: [id, type, courseId, occurredAt]
+      properties:
+        id: { type: string, description: Generated by the client. }
+        type: { $ref: '#/components/schemas/EventType' }
+        courseId: { type: string }
+        lessonSlug: { type: string }
+        occurredAt: { type: string, format: date-time }
+        data: { type: object, additionalProperties: true }
+    EventsWrite:
+      type: object
+      required: [events]
+      properties:
+        events:
+          type: array
+          maxItems: 100
+          items: { $ref: '#/components/schemas/LearningEvent' }
+    EventsResponse:
+      type: object
+      required: [accepted, duplicated]
+      properties:
+        accepted: { type: array, items: { type: string } }
+        duplicated: { type: array, items: { type: string } }
+    AttemptWrite:
+      type: object
+      required: [id, courseId, lessonSlug, quizId, score, passed, occurredAt]
+      properties:
+        id: { type: string, description: Generated by the client. }
+        courseId: { type: string }
+        lessonSlug: { type: string }
+        quizId: { type: string }
+        score: { type: number }
+        passed: { type: boolean }
+        occurredAt: { type: string, format: date-time }
+    AttemptsResponse:
+      type: object
+      required: [used, max, remaining]
+      properties:
+        used: { type: integer, minimum: 0 }
+        max: { type: [integer, 'null'], minimum: 0, description: Null when unlimited. }
+        remaining: { type: [integer, 'null'], minimum: 0, description: Null when unlimited. }
+    ErrorCode:
+      type: string
+      enum: [bad-request, unauthenticated, forbidden, not-found, revision-conflict, attempts-exceeded, missing-contract-header, rate-limited, payload-too-large, internal]
+    ErrorResponse:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { $ref: '#/components/schemas/ErrorCode' }
+            message: { type: string }
+    RevisionConflictResponse:
+      description: An ErrorResponse plus the stored document.
+      allOf:
+        - { $ref: '#/components/schemas/ErrorResponse' }
+        - type: object
+          required: [current]
+          properties:
+            current: { $ref: '#/components/schemas/ProgressResponse' }

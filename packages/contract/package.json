@@ -1,0 +1,29 @@
+{
+  "name": "@learnmd/contract",
+  "version": "0.0.4-beta.1",
+  "description": "HTTP contract between LearnMD and external backends",
+  "type": "module",
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": { "import": "./dist/index.js", "types": "./dist/index.d.ts" },
+    "./conformance": { "import": "./dist/conformance.js", "types": "./dist/conformance.d.ts" },
+    "./openapi.yaml": "./openapi.yaml"
+  },
+  "files": ["dist", "openapi.yaml", "README.md"],
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsc --watch",
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
+    "clean": "rm -rf dist"
+  },
+  "devDependencies": {
+    "@types/node": "^20.11.0",
+    "@vitest/coverage-v8": "^1.3.0",
+    "typescript": "^5.4.0",
+    "vitest": "^1.3.0"
+  },
+  "license": "MIT"
+}
