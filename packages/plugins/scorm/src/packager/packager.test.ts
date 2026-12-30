@@ -158,7 +158,7 @@ describe.each(['1.2', '2004'] as const)('exportScorm %s', (version) => {
     expect(launch).toContain(`'learnmdScorm=${version}' + "#/courses/demo"`);
     // Run the launch page to see where it sends the browser.
     let target = '';
-    new Function('window', /<script>(.*)<\/script>/.exec(launch)![1])({
+    new Function('window', /<script>(.*)<\/script>/i.exec(launch)![1])({
       location: { search: '?a=1', replace: (url: string) => (target = url) },
     });
     expect(target).toBe(`index.html?a=1&learnmdScorm=${version}#/courses/demo`);

@@ -233,12 +233,12 @@ describe('next in a long course', () => {
 
 describe('overview', () => {
   it('is created only on request and reported when a finished course lacks it', async () => {
-    await apply({ objective: 'Learn <x> {y}', lessons: [{ slug: 'a', status: 'ready' }] });
+    await apply({ objective: 'Learn <x> {y} \\<z>', lessons: [{ slug: 'a', status: 'ready' }] });
     const path = join(root, 'courses', 'c', 'overview.mdx');
     await expect(readFile(path)).rejects.toThrow();
     expect(await nextLesson(root, 'c')).toMatchObject({ reason: 'complete', overview: expect.stringContaining('Missing') });
     expect((await apply({ lessons: [{ slug: 'a' }] }, true)).overviewCreated).toBe(true);
-    expect(await readFile(path, 'utf-8')).toContain('Learn \\<x> \\{y}');
+    expect(await readFile(path, 'utf-8')).toContain('Learn \\<x> \\{y} \\\\\\<z>');
     expect(await nextLesson(root, 'c')).not.toHaveProperty('overview');
     expect((await apply({ lessons: [{ slug: 'a' }] }, true)).overviewCreated).toBe(false);
   });

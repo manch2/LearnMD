@@ -217,7 +217,7 @@ async function readBuild(distDir: string, warnings: string[]): Promise<ZipEntry[
   const index = await readText(join(distDir, 'index.html'));
   if (!index) throw new Error(`No index.html in ${distDir}`);
   // Scripts and styles only: a missing favicon does no harm.
-  const tags = index.match(/<(?:script|link)\b[^>]*>/g) ?? [];
+  const tags = index.match(/<(?:script|link)\b[^>]*>/gi) ?? [];
   if (tags.some((tag) => !/rel=["']icon["']/.test(tag) && /\b(?:src|href)=["']\/(?!\/)/.test(tag))) {
     warnings.push('index.html has root-relative URLs ("/..."): they will not load inside an LMS. Build with base "./".');
   }

@@ -146,7 +146,8 @@ function counters(body: any, what: string): AttemptsResponse {
 export async function runConformance(options: ConformanceOptions): Promise<ConformanceReport> {
   const { authenticate, resources = {}, only } = options;
   const doFetch = options.fetch ?? fetch;
-  const base = options.baseUrl.replace(/\/+$/, '');
+  let base = options.baseUrl;
+  while (base.endsWith('/')) base = base.slice(0, -1);
   const run = `conf-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
   let counter = 0;
   const unique = (label: string) => `${run}-${label}-${++counter}`;

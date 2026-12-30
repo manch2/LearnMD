@@ -189,7 +189,7 @@ async function writeOverview(root: string, course: string, title: string, plan: 
   const body = [`# ${title}`, plan.objective, plan.audience, lessons]
     .filter(Boolean)
     .join('\n\n')
-    .replace(/[<{]/g, '\\$&');
+    .replace(/[\\<{]/g, '\\$&');
   try {
     await writeFile(join(courseDir(root, course), 'overview.mdx'), `---\ntitle: ${JSON.stringify(title)}\n---\n\n${body}\n`, {
       flag: 'wx',
