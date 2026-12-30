@@ -1,7 +1,7 @@
 /// <reference types="vite/client" />
 import { LearnMDProvider } from '@learnmd/core';
-import { CatalogViewer, CourseViewer, ProfileViewer, MainLayout, Header, ContentPage, defaultMDXComponents } from '@learnmd/default-theme';
-import { BrowserRouter, Routes, Route } from 'react-router-dom';
+import { CatalogViewer, CourseViewer, ProfileViewer, MainLayout, Header, ContentPage, GuardedPage, LearnMDRouter, defaultMDXComponents } from '@learnmd/default-theme';
+import { Routes, Route } from 'react-router-dom';
 import { MDXProvider } from '@mdx-js/react';
 import config from '../learnmd.config';
 
@@ -29,6 +29,12 @@ const coursesConfig = Object.entries(courseConfigsRaw).reduce((acc, [path, mod])
   return acc;
 }, {} as Record<string, any>);
 
+// Load course overviews (overview.mdx), keyed by course
+const overviewModules = import.meta.glob('../courses/*/overview.mdx', { eager: true });
+const overviews = Object.fromEntries(
+  Object.entries(overviewModules).map(([path, mod]) => [path.split('/')[2], (mod as any).default])
+) as Record<string, React.ComponentType>;
+
 // Optional: Load Home Page MDX
 const homeModule = import.meta.glob('../home.mdx', { eager: true });
 const HomeComponent = Object.values(homeModule)[0] ? (Object.values(homeModule)[0] as any).default : undefined;
@@ -40,16 +46,16 @@ function App() {
   return (
     <LearnMDProvider config={config}>
       <MDXProvider components={components}>
-        <BrowserRouter basename={import.meta.env.BASE_URL}>
+        <LearnMDRouter basename={import.meta.env.BASE_URL}>
           <Routes>
-            <Route path="/" element={<CatalogViewer courses={allLessons} HomeComponent={HomeComponent} />} />
+            <Route path="/" element={<CatalogViewer courses={allLessons} coursesConfig={coursesConfig} HomeComponent={HomeComponent} />} />
             <Route path="/profile" element={
               <MainLayout title="Profile">
                 <Header title="User Profile" />
-                <ProfileViewer />
+                <ProfileViewer courses={allLessons} coursesConfig={coursesConfig} />
               </MainLayout>
             } />
-            <Route path="/courses/:courseId/*" element={<CourseViewer allLessons={allLessons} coursesConfig={coursesConfig} />} />
+            <Route path="/courses/:courseId/*" element={<CourseViewer allLessons={allLessons} coursesConfig={coursesConfig} overviews={overviews} />} />
 
             {config.customPages?.map((page, idx) => {
               // Map standard pages path to dynamic import
@@ -61,14 +67,16 @@ function App() {
                   <MainLayout>
                     <Header />
                     <ContentPage>
-                      <Component />
+                      <GuardedPage path={page.path}>
+                        <Component />
+                      </GuardedPage>
                     </ContentPage>
                   </MainLayout>
                 } />
               );
             })}
           </Routes>
-        </BrowserRouter>
+        </LearnMDRouter>
       </MDXProvider>
     </LearnMDProvider>
   );

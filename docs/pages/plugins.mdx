@@ -28,29 +28,29 @@ title: 'Plugins'
 </Paragraph>
 
 ```typescript
-import type { PluginContext, PluginSlotName } from '@learnmd/core';
+import type { Plugin, PluginContext, PluginSlotName, RouteGuard } from '@learnmd/core';
 
-type PluginSlotName =
-  | 'profile:summary'
-  | 'profile:courseActions'
-  | 'profile:sections';
+interface Plugin {
+  name: string;
+  version: string;
+  onLoad: (ctx: PluginContext) => void | Promise<void>;
+  onUnload?: (ctx: PluginContext) => void | Promise<void>;
+  createStorage?: (base: LearnMDStorage) => LearnMDStorage;
+  config?: PluginConfig;
+}
 
 interface PluginContext {
+  course: Course;
   storage: LearnMDStorage;
   i18n: I18nAdapter;
-  registerHook: (hook: string, fn: (...args: unknown[]) => unknown) => void;
   registerComponent: (
-    registration:
-      | string
-      | {
-          slot: PluginSlotName;
-          name: string;
-          component: unknown;
-          order?: number;
-          metadata?: Record<string, unknown>;
-        },
+    nameOrRegistration: string | PluginSlotComponentRegistration,
     component?: unknown
   ) => void;
+  registerHook: (hook: string, fn: (...args: unknown[]) => unknown) => (() => void) | void;
+  registerGuard?: (guard: RouteGuard) => void;
+  emit?: (hook: string, ...args: unknown[]) => Promise<unknown[]>;
+  config: Record<string, unknown>;
 }
 ```
 
@@ -73,7 +73,7 @@ new BadgesPlugin([
     id: 'first-steps',
     name: { en: 'First Steps', es: 'Primeros pasos' },
     description: { en: 'Complete your first lesson.', es: 'Completa tu primera lección.' },
-    icon: '??',
+    icon: '🚀',
     criteria: {
       type: 'course_progress',
       courseId: 'getting-started',
@@ -84,7 +84,7 @@ new BadgesPlugin([
     id: 'score-500',
     name: { en: 'Momentum', es: 'Impulso' },
     description: { en: 'Reach 500 global points.', es: 'Alcanza 500 puntos globales.' },
-    icon: '??',
+    icon: '🏆',
     criteria: {
       type: 'global_score',
       score: 500,
@@ -119,6 +119,110 @@ new PDFPlugin({
   </es>
 </Paragraph>
 
+### Connect Plugin (`@learnmd/plugin-connect`)
+
+<Paragraph i18n="connect">
+  <en>
+    The connect plugin links your site to a backend that implements the LearnMD backend contract (version 0.1). It is only the client: it has no server logic and no secrets. It adds sign in, progress sync, learning events, quiz attempts and route guards. See the Backend Contract page.
+  </en>
+  <es>
+    El plugin connect enlaza tu sitio con un backend que implementa el contrato de backend de LearnMD (versión 0.1). Es solo el cliente: no tiene lógica de servidor ni secretos. Agrega inicio de sesión, sincronización de progreso, eventos de aprendizaje, intentos de quiz y guards de rutas. Consulta la página Contrato de Backend.
+  </es>
+</Paragraph>
+
+```typescript
+import { defineConfig } from '@learnmd/core';
+import { ConnectPlugin } from '@learnmd/plugin-connect';
+
+export default defineConfig({
+  plugins: [
+    new ConnectPlugin({
+      baseUrl: 'https://courses.example.com/api',
+      guards: [{ match: '/courses/onboarding/*', require: 'session' }],
+    }),
+  ],
+});
+```
+
+<Paragraph i18n="connect-options">
+  <en>
+    | Option | Default | Meaning |
+    |--------|---------|---------|
+    | `baseUrl` | required | Root of the contract, including `/.well-known/learnmd.json` |
+    | `guards` | none | Route rules. `require: 'session'` or `'access'` (asks `GET /access`) |
+    | `progress`, `events`, `attempts` | what the backend announces | `false` turns a feature off |
+    | `timeoutMs` | 8000 | Limit per request, and for a guard waiting on discovery |
+    | `notifications` | `true` | Shows messages in English and Spanish |
+    | `fetch` | global `fetch` | Replacement, mainly for tests |
+
+    In `match`, `*` is one path segment and `**` is any depth. A trailing `/*` covers the path itself and everything below it. When several rules match, all of them must pass.
+  </en>
+  <es>
+    | Opción | Por defecto | Significado |
+    |--------|-------------|-------------|
+    | `baseUrl` | obligatoria | Raíz del contrato, donde está `/.well-known/learnmd.json` |
+    | `guards` | ninguno | Reglas de rutas. `require: 'session'` o `'access'` (consulta `GET /access`) |
+    | `progress`, `events`, `attempts` | lo que anuncie el backend | `false` desactiva la función |
+    | `timeoutMs` | 8000 | Límite por petición y para un guard que espera el descubrimiento |
+    | `notifications` | `true` | Muestra mensajes en inglés y español |
+    | `fetch` | `fetch` global | Reemplazo, sobre todo para pruebas |
+
+    En `match`, `*` es un segmento de la ruta y `**` cualquier profundidad. Un `/*` final cubre la ruta misma y todo lo que hay debajo. Si varias reglas coinciden, todas deben cumplirse.
+  </es>
+</Paragraph>
+
+### SCORM Plugin (`@learnmd/plugin-scorm`)
+
+<Paragraph i18n="scorm">
+  <en>
+    The SCORM plugin runs a course inside an LMS (SAP SuccessFactors Learning, Moodle and others) through SCORM 1.2 or 2004. The LMS records who took the course and whether they finished. Outside an LMS the plugin does nothing.
+  </en>
+  <es>
+    El plugin SCORM ejecuta un curso dentro de un LMS (SAP SuccessFactors Learning, Moodle y otros) mediante SCORM 1.2 o 2004. El LMS registra quién tomó el curso y si lo terminó. Fuera de un LMS el plugin no hace nada.
+  </es>
+</Paragraph>
+
+```typescript
+import { defineConfig } from '@learnmd/core';
+import { ScormPlugin } from '@learnmd/plugin-scorm';
+
+export default defineConfig({
+  plugins: [new ScormPlugin({ completion: 'passed', passingScore: 80 })],
+});
+```
+
+<Paragraph i18n="scorm-options">
+  <en>
+    | Option | Default | Meaning |
+    |--------|---------|---------|
+    | `courseId` | the launched course | Course reported to the LMS |
+    | `completion` | `'all-lessons'` | `'passed'` also reports passed or failed from the quiz average |
+    | `passingScore` | `70` | Percentage. If set, passed or failed is reported in both modes |
+
+    To build the zip, run `learnmd export scorm [course]`. The course needs the hash router (see Configuration) and `ScormPlugin` in `learnmd.config.ts`.
+  </en>
+  <es>
+    | Opción | Por defecto | Significado |
+    |--------|-------------|-------------|
+    | `courseId` | el curso abierto | Curso que se reporta al LMS |
+    | `completion` | `'all-lessons'` | `'passed'` además reporta aprobado o reprobado según el promedio de los quizzes |
+    | `passingScore` | `70` | Porcentaje. Si se define, se reporta aprobado o reprobado en ambos modos |
+
+    Para generar el zip, ejecuta `learnmd export scorm [course]`. El curso necesita el router por hash (ver Configuración) y `ScormPlugin` en `learnmd.config.ts`.
+  </es>
+</Paragraph>
+
+<Callout type="warning">
+  <Paragraph i18n="unpublished">
+    <en>
+      `@learnmd/plugin-connect`, `@learnmd/plugin-scorm` and `@learnmd/contract` are not published on npm yet. For now, use them from the LearnMD repository.
+    </en>
+    <es>
+      `@learnmd/plugin-connect`, `@learnmd/plugin-scorm` y `@learnmd/contract` todavía no están publicados en npm. Por ahora, úsalos desde el repositorio de LearnMD.
+    </es>
+  </Paragraph>
+</Callout>
+
 ## UI Slots / Slots de UI
 
 <Paragraph i18n="slots">
@@ -132,10 +236,28 @@ new PDFPlugin({
 
 <Paragraph i18n="slots-list">
   <en>
-    Public slots include `profile:summary` for compact widgets, `profile:courseActions` for per-course actions such as certificates, and `profile:sections` for additional profile panels.
+    | Slot | Where it appears |
+    |------|------------------|
+    | `header:actions` | Header, for account buttons |
+    | `course:before` | Before the course content |
+    | `course:after` | After the course content |
+    | `lesson:before` | Before a lesson |
+    | `lesson:after` | After a lesson |
+    | `profile:summary` | Profile, for compact widgets |
+    | `profile:courseActions` | Profile, actions per course such as certificates |
+    | `profile:sections` | Profile, extra panels |
   </en>
   <es>
-    Los slots públicos incluyen `profile:summary` para widgets compactos, `profile:courseActions` para acciones por curso como certificados y `profile:sections` para paneles adicionales del perfil.
+    | Slot | Dónde aparece |
+    |------|---------------|
+    | `header:actions` | Encabezado, para botones de cuenta |
+    | `course:before` | Antes del contenido del curso |
+    | `course:after` | Después del contenido del curso |
+    | `lesson:before` | Antes de una lección |
+    | `lesson:after` | Después de una lección |
+    | `profile:summary` | Perfil, para widgets compactos |
+    | `profile:courseActions` | Perfil, acciones por curso como certificados |
+    | `profile:sections` | Perfil, paneles adicionales |
   </es>
 </Paragraph>
 
@@ -177,6 +299,123 @@ export class WelcomePlugin extends BasePlugin {
     </es>
   </Paragraph>
 </Callout>
+
+## Hooks / Hooks
+
+<Paragraph i18n="hooks-intro">
+  <en>
+    Plugins listen with `ctx.registerHook`. It returns a function that removes the hook; call it from `onUnload`. The names are also available in the `HOOKS` constant.
+  </en>
+  <es>
+    Los plugins escuchan con `ctx.registerHook`. Devuelve una función que elimina el hook; llámala desde `onUnload`. Los nombres también están en la constante `HOOKS`.
+  </es>
+</Paragraph>
+
+<Paragraph i18n="hooks-list">
+  <en>
+    | Hook | When |
+    |------|------|
+    | `app:init` | Once, after every plugin has loaded |
+    | `app:notify` | A message should be shown to the user |
+    | `access:changed` | Guards may now answer differently |
+    | `data:changed` | Stored data was replaced from outside the page |
+    | `course:start` | A course is opened for the first time in a visit |
+    | `course:complete` | Every lesson is completed for the first time |
+    | `lesson:start` | A lesson is opened |
+    | `lesson:complete` | A lesson is completed |
+    | `progress:update` | Course progress is updated |
+    | `before:quiz:submit` | Before an attempt. Return `{ allow: false, message }` to block it |
+    | `after:quiz:submit` | After an attempt, with `score` and `passed` |
+    | `before:lesson:render` | Declared, not fired yet |
+    | `after:lesson:render` | Declared, not fired yet |
+    | `language:change` | `{ language }`, the user changed the language |
+    | `before:build` | Declared, not fired yet |
+    | `after:build` | Declared, not fired yet |
+  </en>
+  <es>
+    | Hook | Cuándo |
+    |------|--------|
+    | `app:init` | Una vez, cuando todos los plugins han cargado |
+    | `app:notify` | Se debe mostrar un mensaje al usuario |
+    | `access:changed` | Los guards ahora pueden responder distinto |
+    | `data:changed` | Los datos guardados se reemplazaron desde fuera de la página |
+    | `course:start` | Un curso se abre por primera vez en una visita |
+    | `course:complete` | Todas las lecciones se completan por primera vez |
+    | `lesson:start` | Se abre una lección |
+    | `lesson:complete` | Se completa una lección |
+    | `progress:update` | Se actualiza el progreso del curso |
+    | `before:quiz:submit` | Antes de un intento. Devuelve `{ allow: false, message }` para bloquearlo |
+    | `after:quiz:submit` | Después de un intento, con `score` y `passed` |
+    | `before:lesson:render` | Declarado, todavía no se dispara |
+    | `after:lesson:render` | Declarado, todavía no se dispara |
+    | `language:change` | `{ language }`, la persona cambió el idioma |
+    | `before:build` | Declarado, todavía no se dispara |
+    | `after:build` | Declarado, todavía no se dispara |
+  </es>
+</Paragraph>
+
+## Storage, Guards and Events / Storage, guards y eventos
+
+<Paragraph i18n="create-storage">
+  <en>
+    `createStorage(base)` is a plugin method that wraps or replaces the storage. It runs before any plugin loads, in plugin order, and must be synchronous.
+  </en>
+  <es>
+    `createStorage(base)` es un método del plugin que envuelve o reemplaza el storage. Se ejecuta antes de que cargue cualquier plugin, en el orden de los plugins, y debe ser síncrono.
+  </es>
+</Paragraph>
+
+<Paragraph i18n="register-guard">
+  <en>
+    `registerGuard` adds a rule that decides whether a course, lesson or page can be shown. Guards run in `order`. The first denial wins, and a guard that fails denies access.
+  </en>
+  <es>
+    `registerGuard` agrega una regla que decide si un curso, lección o página se puede mostrar. Los guards se ejecutan según `order`. La primera negación gana, y un guard que falla niega el acceso.
+  </es>
+</Paragraph>
+
+<Paragraph i18n="emit">
+  <en>
+    `emit` fires a hook so the theme or other plugins can react. For example, `app:notify` shows a message.
+  </en>
+  <es>
+    `emit` dispara un hook para que el theme u otros plugins reaccionen. Por ejemplo, `app:notify` muestra un mensaje.
+  </es>
+</Paragraph>
+
+<Callout type="warning">
+  <Paragraph i18n="guard-rule">
+    <en>
+      Register guards before the first `await` in `onLoad`. LearnMD stops waiting for a plugin after 10 seconds, and a guard that is not registered protects nothing. Guards only hide content in the browser; they do not protect published files.
+    </en>
+    <es>
+      Registra los guards antes del primer `await` de `onLoad`. LearnMD deja de esperar a un plugin después de 10 segundos, y un guard sin registrar no protege nada. Los guards solo ocultan contenido en el navegador; no protegen los archivos publicados.
+    </es>
+  </Paragraph>
+</Callout>
+
+```typescript
+import { BasePlugin, HOOKS, type PluginContext } from '@learnmd/core';
+
+export class MembersPlugin extends BasePlugin {
+  constructor() {
+    super('members', '1.0.0');
+  }
+
+  async onLoad(ctx: PluginContext) {
+    // Register first, await later.
+    ctx.registerGuard?.({
+      name: 'members',
+      canAccess: (request) =>
+        request.courseId === 'internal'
+          ? { allow: false, reason: 'forbidden' }
+          : { allow: true },
+    });
+
+    await ctx.emit?.(HOOKS.NOTIFY, { level: 'info', message: 'Members plugin ready' });
+  }
+}
+```
 
 ## Creating Your Own Plugin / Crear tu propio plugin
 
