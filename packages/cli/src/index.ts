@@ -92,9 +92,7 @@ program
   .description('Sync a directory of MDX files to update the learnmd.json lessons array')
   .argument('<course>', 'Course name to sync')
   .option('-n, --non-interactive', 'Run without interactive prompts')
-  .action((course, options) => {
-    syncCommand(course, options);
-  });
+  .action((course, options) => syncCommand(course, options));
 
 program
   .command('plan')

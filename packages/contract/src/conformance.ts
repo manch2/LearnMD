@@ -14,6 +14,7 @@ import {
   type LearningEvent,
   type ProgressDocument,
 } from './index.js';
+import { byCode } from './sort.js';
 
 export type TestUser = 'a' | 'b';
 
@@ -460,9 +461,9 @@ export async function runConformance(options: ConformanceOptions): Promise<Confo
 
   const receipt = (reply: Reply, accepted: LearningEvent[], duplicated: LearningEvent[], what: string) => {
     status(reply, 202, what);
-    const ids = (list: unknown) => (Array.isArray(list) ? [...list].sort() : list);
-    same(ids(reply.body?.accepted), accepted.map((e) => e.id).sort(), `${what}: accepted`);
-    same(ids(reply.body?.duplicated), duplicated.map((e) => e.id).sort(), `${what}: duplicated`);
+    const ids = (list: unknown) => (Array.isArray(list) ? [...list].sort(byCode) : list);
+    same(ids(reply.body?.accepted), accepted.map((e) => e.id).sort(byCode), `${what}: accepted`);
+    same(ids(reply.body?.duplicated), duplicated.map((e) => e.id).sort(byCode), `${what}: duplicated`);
   };
 
   await check('events.unauthenticated', 'events', 'Events need a session', async () => {

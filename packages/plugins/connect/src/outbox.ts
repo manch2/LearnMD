@@ -6,6 +6,9 @@ import type { AttemptWrite, LearningEvent } from '@learnmd/contract';
 import type { LearnMDStorage } from '@learnmd/core';
 import { createId } from './util.js';
 
+/** Same order in every language and machine, unlike `localeCompare`. */
+const byCode = (a: string, b: string) => Number(a > b) - Number(a < b);
+
 const PREFIX = 'connect:outbox:';
 export const OUTBOX_LIMIT = 500;
 
@@ -17,7 +20,7 @@ let sequence = 0;
 const pad = (value: number, size: number) => String(value).padStart(size, '0');
 
 async function entryKeys(storage: LearnMDStorage): Promise<string[]> {
-  return (await storage.keys()).filter((key) => key.startsWith(PREFIX)).sort();
+  return (await storage.keys()).filter((key) => key.startsWith(PREFIX)).sort(byCode);
 }
 
 export async function enqueue(storage: LearnMDStorage, owner: string | null, item: OutboxItem): Promise<void> {

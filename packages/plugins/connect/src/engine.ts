@@ -123,7 +123,7 @@ export class Engine {
           this.decisions.clear();
           this.pulled.clear();
           this.dataChanged();
-          this.track(this.identify(true));
+          void this.track(this.identify(true));
         }
       };
       window.addEventListener('online', online);

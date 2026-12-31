@@ -3,6 +3,9 @@ import { join } from 'path';
 import { normalizePlan, type CoursePlan } from '@learnmd/core';
 import { CliError } from './errors.js';
 
+/** Same order in every language and machine, unlike `localeCompare`. */
+const byCode = (a: string, b: string) => Number(a > b) - Number(a < b);
+
 export type CourseConfig = Record<string, unknown> & { lessons?: unknown; plan?: unknown };
 
 export const courseDir = (root: string, course: string) => join(root, 'courses', course);
@@ -50,7 +53,7 @@ export async function listLessonSlugs(root: string, course: string): Promise<str
     return files
       .filter((file) => file.endsWith('.mdx'))
       .map((file) => file.slice(0, -'.mdx'.length))
-      .sort();
+      .sort(byCode);
   } catch (error) {
     if (isMissing(error)) return [];
     throw error;
@@ -63,7 +66,7 @@ export async function listCourses(root: string): Promise<string[]> {
     return entries
       .filter((entry) => entry.isDirectory())
       .map((entry) => entry.name)
-      .sort();
+      .sort(byCode);
   } catch (error) {
     if (isMissing(error)) return [];
     throw error;

@@ -7,6 +7,9 @@ import { cp, lstat, mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, unlink
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 
+/** Same order in every language and machine, unlike `localeCompare`. */
+const byCode = (a: string, b: string) => Number(a > b) - Number(a < b);
+
 /** Folders of downloads a site offers; no course needs them unless it links one. */
 const DOWNLOAD_DIRS = ['descargas', 'downloads', 'documento'];
 const SKIPPED_ROOT = new Set(['node_modules', 'dist', '.git', '.turbo', 'coverage']);
@@ -26,7 +29,7 @@ export async function listFiles(root: string, dir = root): Promise<string[]> {
     if (entry.isDirectory()) files.push(...(await listFiles(root, path)));
     else if (entry.isFile()) files.push(relative(root, path).split(sep).join('/'));
   }
-  return files.sort();
+  return files.sort(byCode);
 }
 
 /** Site pages and the home page: replaced by empty ones so that imports still resolve. */

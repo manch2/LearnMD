@@ -4,6 +4,8 @@
  * LearnMD ships only the client side. Any organization can implement the server
  * side in any language; `openapi.yaml` describes the same operations.
  */
+import { byCode } from './sort.js';
+
 export const CONTRACT_VERSION = '0.1';
 
 /**
@@ -209,12 +211,12 @@ function mergeLesson(a: LessonProgressDocument, b: LessonProgressDocument): Less
  */
 export function mergeProgress(a: ProgressDocument, b: ProgressDocument): ProgressDocument {
   const lessons: Record<string, LessonProgressDocument> = {};
-  for (const slug of [...new Set([...Object.keys(a.lessons), ...Object.keys(b.lessons)])].sort()) {
+  for (const slug of [...new Set([...Object.keys(a.lessons), ...Object.keys(b.lessons)])].sort(byCode)) {
     const left = a.lessons[slug];
     const right = b.lessons[slug];
     lessons[slug] = left && right ? mergeLesson(left, right) : { ...(left ?? right) };
   }
-  const completedLessons = [...new Set([...a.completedLessons, ...b.completedLessons])].sort();
+  const completedLessons = [...new Set([...a.completedLessons, ...b.completedLessons])].sort(byCode);
   const merged: ProgressDocument = {
     courseId: a.courseId,
     lessons,
@@ -225,7 +227,7 @@ export function mergeProgress(a: ProgressDocument, b: ProgressDocument): Progres
       b.totalPoints,
       Object.values(lessons).reduce((sum, lesson) => sum + (lesson.points ?? 0), 0)
     ),
-    badges: [...new Set([...a.badges, ...b.badges])].sort(),
+    badges: [...new Set([...a.badges, ...b.badges])].sort(byCode),
     startedAt: Math.min(a.startedAt, b.startedAt),
     lastAccessedAt: Math.max(a.lastAccessedAt, b.lastAccessedAt),
   };

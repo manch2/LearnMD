@@ -25,6 +25,9 @@ import { coursePath, useSingleCourse } from './singleCourse';
 import { primaryButton } from './themeClasses';
 import { useDataVersion, useStoredData } from '../hooks/useStoredData';
 
+/** Same order in every language and machine, unlike `localeCompare`. */
+const byCode = (a: string, b: string) => Number(a > b) - Number(a < b);
+
 export interface CourseViewerProps {
   allLessons: Array<{ courseSlug: string; slug: string; Component: React.ComponentType; frontmatter: Record<string, unknown> }>;
   coursesConfig?: Record<string, Course>;
@@ -196,7 +199,7 @@ function CourseView({ allLessons, coursesConfig = {}, overviews }: CourseViewerP
     if (!storedCompleted || completing.current || readySlugs.size === 0) return;
     if (![...readySlugs].every(slug => storedCompleted.includes(slug))) return;
     // Once for each state read, so a listener that reports a change cannot loop.
-    const key = `${courseId}:${epoch}:${[...readySlugs].join()}:${[...storedCompleted].sort().join()}`;
+    const key = `${courseId}:${epoch}:${[...readySlugs].join()}:${[...storedCompleted].sort(byCode).join()}`;
     if (reconciled.current.has(key)) return;
     reconciled.current.add(key);
     void Promise.resolve(learnmd.reconcileCompletion?.(courseId, [...readySlugs]))
@@ -233,7 +236,7 @@ function CourseView({ allLessons, coursesConfig = {}, overviews }: CourseViewerP
   }, [courseId, currentSlug]);
 
   const handleNavigate = (slug: string) => {
-    navigate(`/courses/${courseId}/${slug}`);
+    void navigate(`/courses/${courseId}/${slug}`);
   };
 
   const handleCompleteAndNext = async () => {
