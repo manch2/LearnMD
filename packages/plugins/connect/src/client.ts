@@ -1,4 +1,5 @@
 import { CONTRACT_HEADER, CONTRACT_VERSION } from '@learnmd/contract';
+import { trimSlashes } from './util.js';
 
 export interface HttpResult {
   status: number;
@@ -14,7 +15,7 @@ export const isOk = (status: number) => status >= 200 && status < 300;
 export const isTransient = (status: number) => status === 0 || status === 408 || status === 429 || status >= 500;
 
 export function createClient(baseUrl: string, timeoutMs: number, fetchImpl?: typeof fetch): HttpRequest {
-  const root = baseUrl.replace(/\/+$/, '');
+  const root = trimSlashes(baseUrl);
   return async (path, init = {}) => {
     const method = init.method ?? 'GET';
     const headers: Record<string, string> = { Accept: 'application/json' };

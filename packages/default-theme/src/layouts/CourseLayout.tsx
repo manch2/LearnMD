@@ -7,7 +7,7 @@ import { Progress } from '../components';
 import { TableOfContents } from '../components/TableOfContents';
 import { Header } from './MainLayout';
 import { LayoutFrame } from './LayoutFrame';
-import { focusRing, primaryText, primaryBar, primaryPill } from '../components/themeClasses';
+import { focusRing, primaryBar, primaryPill } from '../components/themeClasses';
 import { useI18n } from '../hooks/useI18n';
 
 export interface NavigationItem {

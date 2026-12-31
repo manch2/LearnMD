@@ -1,5 +1,5 @@
 import React from 'react';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { HashRouter, MemoryRouter, Route, Routes, BrowserRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it } from 'vitest';
 // @ts-ignore

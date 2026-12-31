@@ -37,7 +37,7 @@ export function lineAt(source: string, index: number): number {
 export function maskCode(source: string): string {
   let fence: string | null = null;
   const lines = source.split('\n').map((line) => {
-    const marker = /^\s*(`{3,}|~{3,})(.*)$/.exec(line);
+    const marker = /^\s*(`{3,}|~{3,})(.*)/.exec(line);
     if (fence) {
       if (marker && marker[1].startsWith(fence) && marker[2].trim() === '') fence = null;
       return blank(line);

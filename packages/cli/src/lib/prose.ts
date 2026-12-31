@@ -35,8 +35,8 @@ export function countProse(masked: string, tags: Tag[], languages: string[] = []
   const clean = (text: string) =>
     text
       // List items that start with a link, and reference definitions, are link lists.
-      .replace(/^[ \t]*(?:[-*+]|\d+[.)])[ \t]+(?:\*\*|_)?(?:\[[^\]\n]*\]\(|<?https?:\/\/).*$/gm, '')
-      .replace(/^[ \t]*\[[^\]\n]+\]:[ \t]+\S+.*$/gm, '')
+      .replace(/^[ \t]*(?:[-*+]|\d+[.)])[ \t]+[*_]{0,2}(?:\[[^\]\n]*\]\(|<?https?:\/\/).*/gm, '')
+      .replace(/^[ \t]*\[[^\]\n]+\]:[ \t]+\S.*/gm, '')
       .replace(/\]\([^)\n]*\)/g, ']')
       .replace(/<?https?:\/\/\S+/g, '')
       .replace(/\{[^{}\n]*\}/g, '');
@@ -53,7 +53,7 @@ const normalize = (text: string) =>
 function headings(source: string, masked: string, tags: Tag[]): Array<{ index: number; text: string }> {
   const found: Array<{ index: number; text: string }> = [];
   const lines = source.split('\n');
-  for (const match of masked.matchAll(/^[ \t]*#{1,6}[ \t]+.*$/gm)) {
+  for (const match of masked.matchAll(/^[ \t]*#{1,6}[ \t].*/gm)) {
     found.push({ index: match.index!, text: lines[lineAt(masked, match.index!) - 1] });
   }
   tags.forEach((tag, i) => {
@@ -61,7 +61,7 @@ function headings(source: string, masked: string, tags: Tag[]): Array<{ index: n
     if (tag.attributes.title) found.push({ index: tag.start, text: tag.attributes.title.value });
     if (tag.name === 'Title') {
       const close = tags.slice(i + 1).find((t) => t.name === 'Title' && t.closing);
-      if (close) found.push({ index: tag.start, text: source.slice(tag.end, close.start).replace(/<[^>]*>/g, ' ') });
+      if (close) found.push({ index: tag.start, text: source.slice(tag.end, close.start).replace(/<[^<>]*>/g, ' ') });
     }
   });
   return found.sort((a, b) => a.index - b.index);

@@ -233,7 +233,7 @@ function selection(options: ExportScormOptions): string[] {
   const ids = options.courseIds ?? (options.courseId === undefined ? [] : [options.courseId]);
   if (!ids.length) throw new Error('Choose at least one course');
   for (const id of ids) {
-    if (!/^[A-Za-z0-9_][A-Za-z0-9_.-]*$/.test(id) || id.includes('..')) {
+    if (!/^\w[\w.-]*$/.test(id) || id.includes('..')) {
       throw new Error(`Invalid course id: ${JSON.stringify(id)}`);
     }
   }

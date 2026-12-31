@@ -148,7 +148,7 @@ export async function runConformance(options: ConformanceOptions): Promise<Confo
   const doFetch = options.fetch ?? fetch;
   let base = options.baseUrl;
   while (base.endsWith('/')) base = base.slice(0, -1);
-  const run = `conf-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+  const run = `conf-${Date.now().toString(36)}-${crypto.randomUUID().slice(0, 8)}`;
   let counter = 0;
   const unique = (label: string) => `${run}-${label}-${++counter}`;
 

@@ -20,7 +20,10 @@ export const LINK_CONCURRENCY = 6;
 export function externalLinks(masked: string): ExternalLink[] {
   const links: ExternalLink[] = [];
   for (const match of masked.matchAll(/https?:\/\/(?:[^\s<>()"'`[\]{}]|\([^\s<>()"']*\))+/g)) {
-    links.push({ url: match[0].replace(/[.,;:!?*_]+$/, ''), line: lineAt(masked, match.index!) });
+    // Punctuation that ends the sentence is not part of the address
+    let end = match[0].length;
+    while (end > 0 && '.,;:!?*_'.includes(match[0][end - 1])) end--;
+    links.push({ url: match[0].slice(0, end), line: lineAt(masked, match.index!) });
   }
   return links;
 }

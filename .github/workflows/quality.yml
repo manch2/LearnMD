@@ -38,6 +38,13 @@ jobs:
       - name: Run tests with coverage
         run: pnpm -r --if-present test:coverage
 
+      # Each report names files from its own package; Sonar needs them from the root
+      - name: Make coverage paths relative to the repository
+        run: |
+          for report in packages/*/coverage/lcov.info packages/plugins/*/coverage/lcov.info; do
+            sed -i "s|^SF:|SF:${report%/coverage/lcov.info}/|" "$report"
+          done
+
       - name: SonarCloud Scan
         uses: sonarsource/sonarcloud-github-action@v5
         with:
@@ -47,7 +54,8 @@ jobs:
             -Dsonar.sources=packages
             -Dsonar.tests=packages
             -Dsonar.test.inclusions=**/*.test.ts,**/*.test.tsx
-            -Dsonar.typescript.lcov.reportPaths=packages/core/coverage/lcov.info,packages/default-theme/coverage/lcov.info,packages/cli/coverage/lcov.info
+            -Dsonar.typescript.lcov.reportPaths=packages/core/coverage/lcov.info,packages/contract/coverage/lcov.info,packages/cli/coverage/lcov.info,packages/default-theme/coverage/lcov.info,packages/plugins/badges/coverage/lcov.info,packages/plugins/connect/coverage/lcov.info,packages/plugins/pdf/coverage/lcov.info,packages/plugins/scorm/coverage/lcov.info
+            -Dsonar.coverage.exclusions=**/*.config.ts,**/*.config.js
             -Dsonar.exclusions=**/dist/**,**/node_modules/**,**/examples/**,**/docs/**,**/*.md,**/*.css
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

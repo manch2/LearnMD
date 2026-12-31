@@ -1,7 +1,8 @@
 export function createId(): string {
-  const source = globalThis.crypto;
-  if (typeof source?.randomUUID === 'function') return source.randomUUID();
-  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`;
+  // `randomUUID` needs HTTPS or localhost; `getRandomValues` works everywhere
+  if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+  const parts = Array.from(crypto.getRandomValues(new Uint32Array(4)), (part) => part.toString(36));
+  return [Date.now().toString(36), ...parts].join('-');
 }
 
 const chains = new Map<string, Promise<unknown>>();
@@ -24,7 +25,13 @@ export function stable(value: unknown): string {
   );
 }
 
-const normalizePath = (path: string) => path.split(/[?#]/)[0].replace(/\/+$/, '') || '/';
+export function trimSlashes(text: string): string {
+  let end = text.length;
+  while (end > 0 && text[end - 1] === '/') end--;
+  return text.slice(0, end);
+}
+
+const normalizePath = (path: string) => trimSlashes(path.split(/[?#]/)[0]) || '/';
 
 export function matchPath(pattern: string, path: string): boolean {
   const subtree = /\/\*{1,2}$/.test(pattern);

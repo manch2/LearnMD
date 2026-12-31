@@ -2,7 +2,7 @@ import React, { useState, useCallback, useContext, useEffect, useId, useRef } fr
 import { getTranslatedString } from '@learnmd/core';
 import { useI18n } from '../hooks';
 import { QuizLifecycleContext } from './quizLifecycle';
-import { focusRing, primaryBar, primaryButton, primaryText, primaryTint, primaryBorder } from './themeClasses';
+import { primaryBar, primaryButton, primaryText, primaryTint, primaryBorder } from './themeClasses';
 
 export interface QuizQuestion {
   id: string;

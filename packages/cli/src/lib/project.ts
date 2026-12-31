@@ -9,7 +9,7 @@ export async function projectLanguages(root: string): Promise<string[] | undefin
   } catch {
     return undefined;
   }
-  const code = source.replace(/\/\*[\s\S]*?\*\/|(?<!:)\/\/.*$/gm, '');
+  const code = source.replace(/(?:\/\*[\s\S]*?\*\/)|(?:(?<!:)\/\/.*)/g, '');
   const list = /\bavailableLanguages\s*:\s*\[([^\]]*)\]/.exec(code)?.[1];
   const languages = [...(list ?? '').matchAll(/['"]([\w-]+)['"]/g)].map((match) => match[1]);
   if (languages.length) return languages;

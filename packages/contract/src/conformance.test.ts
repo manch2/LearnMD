@@ -125,8 +125,8 @@ function backend(bug?: Bug, capabilities: Capability[] = ['session', 'access', '
       const returnTo = url.searchParams.get('returnTo')!;
       const allowed =
         bug === 'open-redirect' ||
-        (bug === 'open-redirect-relative' && /^[/]/.test(returnTo)) ||
-        (bug === 'open-redirect-prefix' && returnTo.startsWith(SITE)) ||
+        (bug === 'open-redirect-relative' && returnTo.startsWith('/')) ||
+        (bug === 'open-redirect-prefix' && returnTo.slice(0, SITE.length) === SITE) ||
         (URL.canParse(returnTo) && new URL(returnTo).origin === SITE);
       if (!allowed) return fail(400, 'bad-request');
       return json(302, undefined, { location: returnTo });

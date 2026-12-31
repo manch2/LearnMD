@@ -168,7 +168,7 @@ function checkLinks(
   report: Report
 ): void {
   const links: Array<{ target: string; index: number }> = [];
-  for (const match of masked.matchAll(/(?<!!)\[[^\]\n]*\]\(\s*<?([^)\s>]+)/g)) {
+  for (const match of masked.matchAll(/(?<!!)\[[^[\]\n]*\]\(\s*<?([^)\s>]+)/g)) {
     links.push({ target: match[1], index: match.index! });
   }
   for (const tag of tags) {

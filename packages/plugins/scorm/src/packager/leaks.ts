@@ -1,5 +1,11 @@
 /** Proof that a build holds nothing of what was not selected. */
 
+function trimEnd(text: string): string {
+  let end = text.length;
+  while (end > 0 && /[\s.,]/.test(text[end - 1])) end--;
+  return text.slice(0, end);
+}
+
 /**
  * Stretches of plain prose from a source file: long enough to be distinctive and
  * free of Markdown or JSX punctuation, so a build keeps them as they are.
@@ -7,7 +13,7 @@
 export function fragments(source: string): string[] {
   return source
     .split(/[\n\r*_`~[\](){}<>#|!"'\\=:;]+/)
-    .map((part) => part.replace(/^[\s\-+.,\d]+|[\s.,]+$/g, ''))
+    .map((part) => trimEnd(part.replace(/^[\s\-+.,\d]+/, '')))
     .filter((part) => part.length >= 30 && part.split(' ').length >= 4);
 }
 

@@ -89,7 +89,7 @@ async function finishSwitch(storage: LearnMDStorage): Promise<void> {
 export async function switchOwner(storage: LearnMDStorage, userId: string | null): Promise<string | null> {
   await finishSwitch(storage);
   const owner = await getOwner(storage);
-  if (owner === userId) return owner;
+  if (owner === userId) return userId;
 
   if (owner !== null) {
     await storage.set(stashKey(owner), await readActive(storage));
