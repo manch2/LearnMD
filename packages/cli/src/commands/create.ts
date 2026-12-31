@@ -395,20 +395,20 @@ async function updatePackageJson(projectPath: string, name: string, isInWorkspac
   const dependencies: Record<string, string> = {
     react: '^18.2.0',
     'react-dom': '^18.2.0',
-    'react-router-dom': '^6.22.3',
+    'react-router-dom': '^7.18.3',
     '@mdx-js/react': '^3.0.1',
   };
 
   const devDependencies: Record<string, string> = {
     '@types/react': '^18.2.0',
     '@types/react-dom': '^18.2.0',
-    '@vitejs/plugin-react': '^4.2.0',
+    '@vitejs/plugin-react': '^4.7.0',
     '@mdx-js/rollup': '^3.0.1',
     'remark-gfm': '^4.0.0',
     'remark-frontmatter': '^5.0.0',
-    'remark-mdx-frontmatter': '^4.0.0',
+    'remark-mdx-frontmatter': '^6.0.0',
     typescript: '^5.4.0',
-    vite: '^5.1.0',
+    vite: '^6.4.6',
     '@learnmd/cli': isInWorkspace ? 'workspace:*' : '^' + version,
     '@learnmd/core': isInWorkspace ? 'workspace:*' : '^' + version,
     '@learnmd/default-theme': isInWorkspace ? 'workspace:*' : '^' + version,

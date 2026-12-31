@@ -197,7 +197,7 @@ describe('catalog', () => {
     expect(card).toHaveTextContent('Principiante');
     expect(card).toHaveTextContent('40 minutos');
     expect(card).toHaveTextContent('Próximamente');
-    expect(card).not.toHaveTextContent('lecciones dentro');
+    expect(card).not.toHaveTextContent(/(lección|lecciones) dentro/);
     expect(screen.getByRole('link', { name: /Gestión del conocimiento/ })).toHaveTextContent('1 lección dentro');
     expect(container.querySelectorAll('h1')).toHaveLength(1);
     expect(container.querySelector('main h3')).not.toBeNull();
