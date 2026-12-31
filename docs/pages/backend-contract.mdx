@@ -1,0 +1,186 @@
+---
+title: 'Backend Contract'
+---
+
+<Title i18n="title">
+  <en>Backend Contract</en>
+  <es>Contrato de Backend</es>
+</Title>
+
+<Paragraph i18n="intro">
+  <en>
+    LearnMD has no backend. It builds a static site that you can publish anywhere. Many courses need nothing more.
+  </en>
+  <es>
+    LearnMD no tiene backend. Genera un sitio estático que puedes publicar donde quieras. Muchos cursos no necesitan nada más.
+  </es>
+</Paragraph>
+
+<Paragraph i18n="why">
+  <en>
+    Some organizations need sign in, saved progress or attempt limits, and each one has its own identity provider, database and rules. So LearnMD ships only the client side and publishes an HTTP contract. You keep control of the server.
+  </en>
+  <es>
+    Algunas organizaciones necesitan inicio de sesión, progreso guardado o límite de intentos, y cada una tiene su proveedor de identidad, su base de datos y sus reglas. Por eso LearnMD entrega solo el lado del cliente y publica un contrato HTTP. El servidor queda bajo tu control.
+  </es>
+</Paragraph>
+
+## What the Connector Does / Qué hace el conector
+
+<Paragraph i18n="connector">
+  <en>
+    `@learnmd/plugin-connect` runs in the browser and talks to your backend (see Plugins):
+
+    - **Discovery first**: it uses only the capabilities your backend announces.
+    - **Offline first**: reading and writing always work in the browser. Progress is merged and then saved.
+    - **Outbox**: events and attempts are queued and retried after network errors.
+    - **Guards**: it hides protected routes. If the backend cannot be reached, they are denied.
+    - **Account**: it shows sign in, the user name and sign out in the header.
+  </en>
+  <es>
+    `@learnmd/plugin-connect` se ejecuta en el navegador y habla con tu backend (ver Plugins):
+
+    - **Primero el descubrimiento**: usa solo las capacidades que tu backend anuncia.
+    - **Primero sin conexión**: leer y escribir siempre funcionan en el navegador. El progreso se combina y luego se guarda.
+    - **Bandeja de salida**: los eventos e intentos se encolan y se reintentan tras errores de red.
+    - **Guards**: oculta las rutas protegidas. Si no se puede contactar al backend, se niegan.
+    - **Cuenta**: muestra en el encabezado el inicio de sesión, el nombre del usuario y el cierre de sesión.
+  </es>
+</Paragraph>
+
+## Implement a Backend / Implementa un backend
+
+<Paragraph i18n="implement">
+  <en>
+    Anyone can implement the contract, in any language. You can generate server stubs from the OpenAPI file.
+
+    1. Serve `GET /.well-known/learnmd.json` with `contract`, `name` and `capabilities`.
+    2. Implement only the capabilities you announce: `session`, `access`, `progress`, `events`, `attempts`.
+    3. Sign users in with your own flow and set a session cookie.
+    4. Answer 401 without a session, except for discovery, session, logout and access.
+    5. Reject any `POST` or `PUT` without the `X-LearnMD-Contract` header with 400, before checking the session.
+    6. Return errors as `{ "error": { "code", "message" } }`.
+    7. Keep each user's data private, and make events and attempts idempotent by id.
+    8. For a cross-origin site, allow that exact origin with credentials, never `*`.
+  </en>
+  <es>
+    Cualquiera puede implementar el contrato, en cualquier lenguaje. Puedes generar el esqueleto del servidor desde el archivo OpenAPI.
+
+    1. Sirve `GET /.well-known/learnmd.json` con `contract`, `name` y `capabilities`.
+    2. Implementa solo las capacidades que anuncies: `session`, `access`, `progress`, `events`, `attempts`.
+    3. Autentica a los usuarios con tu propio flujo y entrega una cookie de sesión.
+    4. Responde 401 sin sesión, excepto en descubrimiento, sesión, cierre de sesión y acceso.
+    5. Rechaza con 400 todo `POST` o `PUT` sin el encabezado `X-LearnMD-Contract`, antes de revisar la sesión.
+    6. Devuelve los errores como `{ "error": { "code", "message" } }`.
+    7. Mantén privados los datos de cada usuario y haz que eventos e intentos sean idempotentes por id.
+    8. Si el sitio está en otro origen, permite ese origen exacto con credenciales, nunca `*`.
+  </es>
+</Paragraph>
+
+## Operations / Operaciones
+
+<Paragraph i18n="operations">
+  <en>
+    | Operation | Capability | Purpose |
+    |-----------|------------|---------|
+    | `GET /.well-known/learnmd.json` | discovery | Contract version, name and capabilities |
+    | `GET /session` | `session` | Current user, or the sign-in URL |
+    | `POST /session/logout` | `session` | End the session |
+    | `GET /access` | `access` | Whether a course, lesson or page may be opened |
+    | `GET /progress/{courseId}` | `progress` | Read saved progress and its revision |
+    | `PUT /progress/{courseId}` | `progress` | Save progress; 409 if the revision is stale |
+    | `POST /events` | `events` | Report learning events, up to 100 per request |
+    | `GET /attempts` | `attempts` | Attempts used and remaining for a quiz |
+    | `POST /attempts` | `attempts` | Record a quiz attempt |
+
+    The full specification is in [openapi.yaml](/LearnMD/openapi.yaml). It is the normative description.
+  </en>
+  <es>
+    | Operación | Capacidad | Para qué sirve |
+    |-----------|-----------|----------------|
+    | `GET /.well-known/learnmd.json` | descubrimiento | Versión del contrato, nombre y capacidades |
+    | `GET /session` | `session` | Usuario actual, o la URL de inicio de sesión |
+    | `POST /session/logout` | `session` | Cerrar la sesión |
+    | `GET /access` | `access` | Si un curso, lección o página se puede abrir |
+    | `GET /progress/{courseId}` | `progress` | Leer el progreso guardado y su revisión |
+    | `PUT /progress/{courseId}` | `progress` | Guardar el progreso; 409 si la revisión está vencida |
+    | `POST /events` | `events` | Reportar eventos de aprendizaje, hasta 100 por petición |
+    | `GET /attempts` | `attempts` | Intentos usados y restantes de un quiz |
+    | `POST /attempts` | `attempts` | Registrar un intento de quiz |
+
+    La especificación completa está en [openapi.yaml](/LearnMD/openapi.yaml). Es la descripción normativa.
+  </es>
+</Paragraph>
+
+## Conformance Suite / Suite de conformidad
+
+<Paragraph i18n="conformance">
+  <en>
+    `@learnmd/contract/conformance` checks a running backend. Point it at a test environment, because it writes data. Run it in Node. It does not throw when a check fails; it returns a report. It tests only the announced capabilities and skips checks whose resources you did not give. `@learnmd/contract` is not published on npm yet, so use it from the LearnMD repository.
+  </en>
+  <es>
+    `@learnmd/contract/conformance` verifica un backend en ejecución. Apúntalo a un entorno de pruebas, porque escribe datos. Ejecútalo en Node. No lanza un error cuando una verificación falla; devuelve un reporte. Prueba solo las capacidades anunciadas y omite las verificaciones cuyos recursos no entregaste. `@learnmd/contract` todavía no está publicado en npm, así que úsalo desde el repositorio de LearnMD.
+  </es>
+</Paragraph>
+
+```typescript
+import { runConformance } from '@learnmd/contract/conformance';
+
+const report = await runConformance({
+  baseUrl: 'http://localhost:3000/api',
+  // Headers of a signed-in test user. `a` and `b` are different users.
+  authenticate: async (user) => ({ cookie: await signInTestUser(user) }),
+  resources: {
+    restricted: { kind: 'course', path: '/courses/private' },
+    quiz: { courseId: 'exam', lessonSlug: 'final', quizId: 'q1', max: 3 },
+    allowedOrigin: 'http://localhost:5173',
+    disallowedOrigin: 'https://not-allowed.example',
+  },
+});
+
+for (const check of report.checks.filter((c) => c.status === 'failed')) {
+  console.log(check.id, check.title, check.detail);
+}
+process.exitCode = report.failed ? 1 : 0;
+```
+
+## Versioning / Versionado
+
+<Paragraph i18n="versioning">
+  <en>
+    The contract version is `0.1`. While the major version is `0`, the minor version must match: a client built for `0.1` works only with a backend that announces `0.1`. With another version, the connector turns remote features off and tells the user. The contract version is independent of the npm package version.
+  </en>
+  <es>
+    La versión del contrato es `0.1`. Mientras la versión mayor sea `0`, la versión menor debe coincidir: un cliente hecho para `0.1` funciona solo con un backend que anuncie `0.1`. Con otra versión, el conector desactiva las funciones remotas y avisa al usuario. La versión del contrato es independiente de la versión de los paquetes npm.
+  </es>
+</Paragraph>
+
+## Limits / Límites
+
+<Callout type="warning">
+  <Paragraph i18n="limits">
+    <en>
+      - **Guards hide content; they do not protect it.** Anything published with a static site can be downloaded. Serve restricted files from a server that checks the session.
+      - **Progress reported by the browser is not proof.** Quiz scores can be forged.
+      - Only course progress is synchronized. Global score, streak and achievements stay local.
+      - Merging never removes progress, so a local reset is undone by the next sync.
+    </en>
+    <es>
+      - **Los guards ocultan contenido; no lo protegen.** Todo lo publicado en un sitio estático se puede descargar. Sirve los archivos restringidos desde un servidor que revise la sesión.
+      - **El progreso reportado por el navegador no es una prueba.** Las calificaciones de los quizzes se pueden falsificar.
+      - Solo se sincroniza el progreso de los cursos. El puntaje global, la racha y los logros quedan en local.
+      - La combinación nunca elimina progreso, así que un reinicio local se deshace en la siguiente sincronización.
+    </es>
+  </Paragraph>
+</Callout>
+
+## Not Available Yet / Aún no disponible
+
+<Paragraph i18n="not-yet">
+  <en>
+    Adapters for commercial backends and signed badges are not available yet. The `badges` capability is reserved and not specified in version 0.1.
+  </en>
+  <es>
+    Los adaptadores para backends comerciales y las insignias firmadas todavía no están disponibles. La capacidad `badges` está reservada y no está especificada en la versión 0.1.
+  </es>
+</Paragraph>

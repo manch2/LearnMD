@@ -223,10 +223,61 @@ export interface Plugin {
   version: string;
   onLoad: (ctx: PluginContext) => void | Promise<void>;
   onUnload?: (ctx: PluginContext) => void | Promise<void>;
+  /**
+   * Wrap or replace the storage. Runs before any plugin loads, in plugin order,
+   * and must be synchronous.
+   */
+  createStorage?: (base: LearnMDStorage) => LearnMDStorage;
   config?: PluginConfig;
 }
 
-export type PluginSlotName = 'profile:summary' | 'profile:courseActions' | 'profile:sections';
+export type PluginSlotName =
+  | 'profile:summary'
+  | 'profile:courseActions'
+  | 'profile:sections'
+  | 'header:actions'
+  | 'course:before'
+  | 'course:after'
+  | 'lesson:before'
+  | 'lesson:after';
+
+/**
+ * Something the user is trying to open
+ */
+export interface GuardRequest {
+  kind: 'course' | 'lesson' | 'page';
+  path: string;
+  courseId?: string;
+  lessonSlug?: string;
+}
+
+export type GuardDecision =
+  | { allow: true }
+  | {
+      allow: false;
+      reason: 'unauthenticated' | 'forbidden' | 'attempts-exceeded' | 'unavailable';
+      message?: string;
+      loginUrl?: string;
+    };
+
+/**
+ * Decides whether a route can be shown. Guards run in the browser: they hide
+ * content, they do not protect files that are already published.
+ */
+export interface RouteGuard {
+  name: string;
+  order?: number;
+  canAccess(request: GuardRequest): GuardDecision | Promise<GuardDecision>;
+}
+
+/**
+ * Message a plugin wants to show to the user
+ */
+export interface AppNotification {
+  id?: string;
+  level: 'info' | 'success' | 'warning' | 'error';
+  message: string;
+}
 
 export interface PluginSlotComponentRegistration {
   slot: PluginSlotName;
@@ -247,7 +298,11 @@ export interface PluginContext {
     nameOrRegistration: string | PluginSlotComponentRegistration,
     component?: unknown
   ) => void;
-  registerHook: (hook: string, fn: (...args: unknown[]) => unknown) => void;
+  /** Returns a function that removes the hook, to be called from onUnload. */
+  registerHook: (hook: string, fn: (...args: unknown[]) => unknown) => (() => void) | void;
+  registerGuard?: (guard: RouteGuard) => void;
+  /** Fire a hook so the theme or other plugins can react. */
+  emit?: (hook: string, ...args: unknown[]) => Promise<unknown[]>;
   config: Record<string, unknown>;
 }
 
@@ -344,6 +399,11 @@ export interface ThemeConfig {
   borderRadius?: number | string;
   contentMaxWidth?: number | string;
   logoText?: string;
+  /** Replaces the default icon in the header. */
+  logoUrl?: string;
+  logoAlt?: string;
+  /** Shown at the bottom of every layout. */
+  footer?: string | TranslatedString;
   darkMode?:
     | boolean
     | {
@@ -387,10 +447,16 @@ export interface Config {
   availableLanguages?: string[];
   basePath?: string;
   storagePrefix?: string;
+  /** Replaces the default browser storage. */
+  storage?: LearnMDStorage | ((prefix: string) => LearnMDStorage);
   enableAnalytics?: boolean;
   theme?: ThemeConfig;
   gamification?: false | GamificationConfig;
   navigation?: { label: string | TranslatedString; path: string }[];
   customPages?: { path: string; componentPath: string }[];
   plugins?: Array<Plugin | (() => Plugin)>;
+  mdx?: {
+    syntaxHighlighter?: 'prism' | 'rehype-pretty-code';
+    theme?: any;
+  };
 }

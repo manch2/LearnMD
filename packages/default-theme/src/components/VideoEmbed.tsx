@@ -1,4 +1,6 @@
+import { useI18n } from '../hooks/useI18n';
 import React, { useState } from 'react';
+import { primaryButton } from './themeClasses';
 
 export interface VideoEmbedProps {
   provider: 'youtube' | 'vimeo' | 'onedrive' | 'googledrive' | 'custom';
@@ -69,6 +71,7 @@ export function VideoEmbed({
   showControls = true,
   aspectRatio = '16:9',
 }: VideoEmbedProps) {
+  const { translate } = useI18n();
   const [isLoaded, setIsLoaded] = useState(false);
 
   const resolvedUrl = (() => {
@@ -107,7 +110,7 @@ export function VideoEmbed({
   if (!resolvedUrl) {
     return (
       <div className="card my-4 bg-[rgb(var(--error))]/10 border-[rgb(var(--error))]/30">
-        <p className="text-[rgb(var(--error))]">Invalid video URL or ID</p>
+        <p className="text-[rgb(var(--error))]">{translate('video.invalid')}</p>
       </div>
     );
   }
@@ -120,8 +123,8 @@ export function VideoEmbed({
           <div className="absolute inset-0 flex items-center justify-center bg-[rgb(var(--bg-tertiary))]">
             <button
               onClick={() => setIsLoaded(true)}
-              className="w-16 h-16 rounded-full bg-[rgb(var(--color-primary-500))] text-white flex items-center justify-center hover:bg-[rgb(var(--color-primary-600))] transition-colors"
-              aria-label="Load video"
+              className={`w-16 h-16 rounded-full ${primaryButton} flex items-center justify-center transition-colors`}
+              aria-label={translate('video.load')}
             >
               <svg className="w-8 h-8 ml-1" fill="currentColor" viewBox="0 0 24 24">
                 <path d="M8 5v14l11-7z" />
@@ -132,7 +135,7 @@ export function VideoEmbed({
         {(isLoaded || autoplay) && (
           <iframe
             src={`${resolvedUrl}${resolvedUrl.includes('?') ? '&' : '?'}autoplay=${autoplay}&loop=${loop}&controls=${showControls}`}
-            title={title || 'Video player'}
+            title={title || translate('video.player')}
             allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
             allowFullScreen
             className="absolute inset-0 w-full h-full"

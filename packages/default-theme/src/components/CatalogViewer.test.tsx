@@ -26,10 +26,10 @@ describe('CatalogViewer', () => {
       </BrowserRouter>
     );
 
-    expect(screen.getByText('COURSE 1')).toBeDefined();
-    expect(screen.getByText('COURSE 2')).toBeDefined();
+    expect(screen.getByText('Course 1')).toBeDefined();
+    expect(screen.getByText('Course 2')).toBeDefined();
     expect(screen.getByText('2 lessons inside')).toBeDefined();
-    expect(screen.getByText('1 lessons inside')).toBeDefined();
+    expect(screen.getByText('1 lesson inside')).toBeDefined();
   });
 
   it('should show empty state when no courses are provided', () => {

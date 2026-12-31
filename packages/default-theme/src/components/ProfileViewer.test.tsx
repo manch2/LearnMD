@@ -70,7 +70,7 @@ describe('ProfileViewer', () => {
     });
 
     expect(screen.getByText('320')).toBeInTheDocument();
-    expect(screen.getByText('architecture')).toBeInTheDocument();
+    expect(screen.getByText('Architecture')).toBeInTheDocument();
     expect(screen.getByText('Fast Start')).toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText('profile.full_name'), {

@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, type ReactNode } from 'react';
 import { useLearnMD } from '@learnmd/core';
+import { applyBrandColors } from './brandColors';
 
 type Theme = 'light' | 'dark' | 'system';
 
@@ -252,6 +253,15 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       root.style.setProperty('--content-max-width', contentMaxWidth);
     }
   }, [config.theme, resolvedTheme]);
+
+  // Runs after the effects above, also when the palette comes from CSS alone.
+  useEffect(() => {
+    const root = document.documentElement;
+    applyBrandColors(root, root.classList.contains('dark'), {
+      primary: Boolean(config.theme?.primaryColor),
+      secondary: Boolean(config.theme?.secondaryColor),
+    });
+  }, [config.theme, resolvedTheme, theme]);
 
   const setTheme = (newTheme: Theme) => {
     setThemeState(newTheme);

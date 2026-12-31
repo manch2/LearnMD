@@ -69,7 +69,7 @@ export default defineConfig({
         id: 'global-500',
         name: { en: 'XP 500', es: 'XP 500' },
         description: { en: 'Reach a global score of 500.', es: 'Alcanza un puntaje global de 500.' },
-        icon: '??',
+        icon: '🚀',
         criteria: { type: 'global_score', score: 500 },
       },
     ]),
@@ -82,10 +82,10 @@ export default defineConfig({
 
 <Paragraph i18n="root-options">
   <en>
-    The root config controls project identity, languages, theming, plugins, and static routes. The most important top-level keys are `title`, `description`, `defaultLanguage`, `availableLanguages`, `theme`, `gamification`, `navigation`, `customPages`, and `plugins`.
+    The root config controls project identity, languages, theming, plugins, and static routes. The most important top-level keys are `title`, `description`, `defaultLanguage`, `availableLanguages`, `theme`, `gamification`, `navigation`, `customPages`, `storage`, and `plugins`.
   </en>
   <es>
-    La configuración raíz controla la identidad del proyecto, los idiomas, el theme, los plugins y las rutas estáticas. Las claves principales son `title`, `description`, `defaultLanguage`, `availableLanguages`, `theme`, `gamification`, `navigation`, `customPages` y `plugins`.
+    La configuración raíz controla la identidad del proyecto, los idiomas, el theme, los plugins y las rutas estáticas. Las claves principales son `title`, `description`, `defaultLanguage`, `availableLanguages`, `theme`, `gamification`, `navigation`, `customPages`, `storage` y `plugins`.
   </es>
 </Paragraph>
 
@@ -127,6 +127,74 @@ theme: {
     mutedTextColor: '#94a3b8',
   },
 }
+```
+
+## Storage / Almacenamiento
+
+<Paragraph i18n="storage-option">
+  <en>
+    By default LearnMD keeps data in the browser, using `storagePrefix` (`learnmd`) in its keys. The `storage` option replaces it. It accepts a `LearnMDStorage` object, or a function that receives the prefix and returns one. Plugins with `createStorage` then wrap it.
+  </en>
+  <es>
+    Por defecto LearnMD guarda los datos en el navegador y usa `storagePrefix` (`learnmd`) en sus claves. La opción `storage` lo reemplaza. Acepta un objeto `LearnMDStorage`, o una función que recibe el prefijo y devuelve uno. Los plugins con `createStorage` lo envuelven después.
+  </es>
+</Paragraph>
+
+```typescript
+// MyStorage is your own class that implements LearnMDStorage
+storage: (prefix) => new MyStorage(prefix),
+```
+
+## Branding / Marca
+
+<Paragraph i18n="branding">
+  <en>
+    | Option | Meaning |
+    |--------|---------|
+    | `theme.logoUrl` | Image that replaces the default icon in the header |
+    | `theme.logoAlt` | Alternative text for that image |
+    | `theme.footer` | Text at the bottom of every layout. A string, or one text per language |
+    | `theme.primaryColor`, `theme.secondaryColor` | Brand colours. `darkMode` accepts its own values |
+
+    The default theme derives button, link and text colours from your brand colours so they stay readable. If your stylesheet already defines one of those variables, yours is used.
+  </en>
+  <es>
+    | Opción | Significado |
+    |--------|-------------|
+    | `theme.logoUrl` | Imagen que reemplaza el icono por defecto del encabezado |
+    | `theme.logoAlt` | Texto alternativo de esa imagen |
+    | `theme.footer` | Texto al final de cada layout. Una cadena, o un texto por idioma |
+    | `theme.primaryColor`, `theme.secondaryColor` | Colores de marca. `darkMode` acepta sus propios valores |
+
+    El theme por defecto deriva los colores de botones, enlaces y texto a partir de tus colores de marca para que sigan siendo legibles. Si tu hoja de estilos ya define una de esas variables, se usa la tuya.
+  </es>
+</Paragraph>
+
+```typescript
+theme: {
+  primaryColor: '#2563eb',
+  secondaryColor: '#0f766e',
+  logoText: 'Example Academy',
+  logoUrl: `${import.meta.env.BASE_URL}logo.svg`,
+  logoAlt: 'Example Academy',
+  footer: { en: 'Internal training', es: 'Formación interna' },
+}
+```
+
+## Router Mode / Modo del router
+
+<Paragraph i18n="router-mode">
+  <en>
+    Set the environment variable `VITE_LEARNMD_ROUTER=hash` at build time to use hash URLs (`index.html#/courses/...`). It applies to apps that use `LearnMDRouter`, as the CLI template does. Use it where the server cannot rewrite routes, such as a SCORM package. Without it, LearnMD uses normal browser URLs.
+  </en>
+  <es>
+    Define la variable de entorno `VITE_LEARNMD_ROUTER=hash` al compilar para usar URLs con hash (`index.html#/courses/...`). Aplica a las apps que usan `LearnMDRouter`, como la plantilla del CLI. Úsala donde el servidor no pueda reescribir rutas, por ejemplo en un paquete SCORM. Sin ella, LearnMD usa URLs normales del navegador.
+  </es>
+</Paragraph>
+
+```bash
+# .env
+VITE_LEARNMD_ROUTER=hash
 ```
 
 ## Gamification / Gamificación
@@ -179,7 +247,7 @@ plugins: [
       id: 'score-1000',
       name: { en: 'XP 1000', es: 'XP 1000' },
       description: { en: 'Reach a global score of 1000.', es: 'Alcanza un puntaje global de 1000.' },
-      icon: '??',
+      icon: '🏆',
       criteria: { type: 'global_score', score: 1000 },
     },
   ]),

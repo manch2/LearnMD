@@ -7,6 +7,9 @@ import type {
   Course,
   LearnMDStorage,
   I18nAdapter,
+  GuardDecision,
+  GuardRequest,
+  RouteGuard,
 } from '../types';
 
 /**
@@ -17,16 +20,19 @@ export class PluginRegistry {
   private readonly components: Map<string, unknown> = new Map();
   private readonly slotComponents: Map<PluginSlotName, PluginSlotComponentRegistration[]> = new Map();
   private readonly hooks: Map<string, Array<(...args: unknown[]) => unknown>> = new Map();
+  private readonly guards: RouteGuard[] = [];
+  private readonly loading: Set<string> = new Set();
 
   /**
    * Register a plugin
    */
   async register(plugin: Plugin, context: PluginContext): Promise<void> {
-    if (this.plugins.has(plugin.name)) {
+    if (this.plugins.has(plugin.name) || this.loading.has(plugin.name)) {
       console.warn(`Plugin "${plugin.name}" is already registered`);
       return;
     }
 
+    this.loading.add(plugin.name);
     try {
       await plugin.onLoad(context);
       this.plugins.set(plugin.name, plugin);
@@ -34,6 +40,8 @@ export class PluginRegistry {
     } catch (error) {
       console.error(`Failed to load plugin "${plugin.name}":`, error);
       throw error;
+    } finally {
+      this.loading.delete(plugin.name);
     }
   }
 
@@ -113,18 +121,52 @@ export class PluginRegistry {
   /**
    * Register a hook
    */
-  registerHook(hook: string, fn: (...args: unknown[]) => unknown): void {
+  registerHook(hook: string, fn: (...args: unknown[]) => unknown): () => void {
     if (!this.hooks.has(hook)) {
       this.hooks.set(hook, []);
     }
     this.hooks.get(hook)!.push(fn);
+
+    return () => {
+      const remaining = (this.hooks.get(hook) || []).filter((registered) => registered !== fn);
+      this.hooks.set(hook, remaining);
+    };
+  }
+
+  /**
+   * Register a route guard
+   */
+  registerGuard(guard: RouteGuard): void {
+    this.guards.push(guard);
+    this.guards.sort((left, right) => (left.order || 0) - (right.order || 0));
+  }
+
+  hasGuards(): boolean {
+    return this.guards.length > 0;
+  }
+
+  /**
+   * Ask every guard in order. The first denial wins, and a guard that fails
+   * denies: an outage must not open restricted content.
+   */
+  async evaluateGuards(request: GuardRequest): Promise<GuardDecision> {
+    for (const guard of this.guards) {
+      try {
+        const decision = await guard.canAccess(request);
+        if (!decision.allow) return decision;
+      } catch (error) {
+        console.error(`Guard "${guard.name}" failed:`, error);
+        return { allow: false, reason: 'unavailable' };
+      }
+    }
+    return { allow: true };
   }
 
   /**
    * Execute all hooks for a given event
    */
   async executeHook<T>(hook: string, ...args: unknown[]): Promise<T[]> {
-    const hookFunctions = this.hooks.get(hook) || [];
+    const hookFunctions = [...(this.hooks.get(hook) || [])];
     const results: T[] = [];
 
     for (const fn of hookFunctions) {
@@ -156,6 +198,7 @@ export class PluginRegistry {
     this.components.clear();
     this.slotComponents.clear();
     this.hooks.clear();
+    this.guards.length = 0;
   }
 }
 
@@ -176,6 +219,8 @@ export function createPluginContext(
     registerComponent: (nameOrRegistration, component) =>
       registry.registerComponent(nameOrRegistration, component),
     registerHook: (hook, fn) => registry.registerHook(hook, fn),
+    registerGuard: (guard) => registry.registerGuard(guard),
+    emit: (hook, ...args) => registry.executeHook(hook, ...args),
     config,
   };
 }
@@ -221,6 +266,43 @@ export interface AuthPlugin extends Plugin {
  */
 export const HOOKS = {
   /**
+   * Called once, after every plugin has finished loading
+   */
+  APP_INIT: 'app:init',
+
+  /**
+   * Called with an AppNotification when something should be shown to the user
+   */
+  NOTIFY: 'app:notify',
+
+  /**
+   * Emitted by a plugin when its guards may answer differently, for example
+   * after signing in or out
+   */
+  ACCESS_CHANGED: 'access:changed',
+
+  /**
+   * Emitted by a plugin when stored data was replaced from outside the current
+   * page, for example after a sync or a change of user. Screens must read again
+   */
+  DATA_CHANGED: 'data:changed',
+
+  /**
+   * Called with { courseId } the first time a course is opened in a visit
+   */
+  COURSE_START: 'course:start',
+
+  /**
+   * Called with { courseId } when every lesson is completed for the first time
+   */
+  COURSE_COMPLETE: 'course:complete',
+
+  /**
+   * Called with { courseId, lessonSlug } when a lesson is opened
+   */
+  LESSON_START: 'lesson:start',
+
+  /**
    * Called before a lesson is rendered
    */
   BEFORE_LESSON_RENDER: 'before:lesson:render',
@@ -231,12 +313,13 @@ export const HOOKS = {
   AFTER_LESSON_RENDER: 'after:lesson:render',
 
   /**
-   * Called before a quiz is submitted
+   * Called with { courseId, lessonSlug, quizId } before an attempt. Return
+   * { allow: false, message } to block it
    */
   BEFORE_QUIZ_SUBMIT: 'before:quiz:submit',
 
   /**
-   * Called after a quiz is submitted
+   * Called with { courseId, lessonSlug, quizId, score, passed } after an attempt
    */
   AFTER_QUIZ_SUBMIT: 'after:quiz:submit',
 
@@ -251,7 +334,7 @@ export const HOOKS = {
   PROGRESS_UPDATE: 'progress:update',
 
   /**
-   * Called when language is changed
+   * Called with { language } when language is changed
    */
   LANGUAGE_CHANGE: 'language:change',
 
@@ -358,6 +441,8 @@ export function createDefaultPluginContext(
     registerComponent: (nameOrRegistration, component) =>
       registry.registerComponent(nameOrRegistration, component),
     registerHook: (hook, fn) => registry.registerHook(hook, fn),
+    registerGuard: (guard) => registry.registerGuard(guard),
+    emit: (hook, ...args) => registry.executeHook(hook, ...args),
     config,
   };
 }

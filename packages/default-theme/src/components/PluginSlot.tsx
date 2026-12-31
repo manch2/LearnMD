@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { type PluginSlotName, useLearnMD } from '@learnmd/core';
 
 export interface PluginSlotProps {
@@ -8,7 +8,24 @@ export interface PluginSlotProps {
 }
 
 export function PluginSlot({ slot, slotProps = {}, className = '' }: PluginSlotProps) {
-  const { plugins } = useLearnMD() as any;
+  const learnmd = useLearnMD() as any;
+  const { plugins, ready } = learnmd;
+  const [, setLoaded] = useState(false);
+
+  // Plugins may register components asynchronously: render again once loaded.
+  useEffect(() => {
+    let cancelled = false;
+    ready?.then(
+      () => {
+        if (!cancelled) setLoaded(true);
+      },
+      () => {}
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [ready]);
+
   const registrations = typeof plugins?.getSlotComponents === 'function' ? plugins.getSlotComponents(slot) : [];
 
   if (!registrations || registrations.length === 0) {

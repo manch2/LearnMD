@@ -77,10 +77,10 @@ title: 'AI Integration'
 <Callout type="warning">
   <Paragraph i18n="non-interactive-critical">
     <en>
-      **MANDATORY for AI Agents**: All CLI commands MUST use the `--non-interactive` (or `-n`) flag when executed by an AI agent. Without this flag, the CLI will display interactive prompts that cause the terminal to hang indefinitely.
+      **MANDATORY for AI Agents**: The `create`, `add` and `sync` commands MUST use the `--non-interactive` (or `-n`) flag when executed by an AI agent. Without this flag, the CLI will display interactive prompts that cause the terminal to hang indefinitely.
     </en>
     <es>
-      **OBLIGATORIO para Agentes de IA**: Todos los comandos del CLI DEBEN usar el flag `--non-interactive` (o `-n`) cuando se ejecutan por un agente de IA. Sin este flag, el CLI mostrará prompts interactivos que causan que la terminal se cuelgue indefinidamente.
+      **OBLIGATORIO para Agentes de IA**: Los comandos `create`, `add` y `sync` DEBEN usar el flag `--non-interactive` (o `-n`) cuando se ejecutan por un agente de IA. Sin este flag, el CLI mostrará prompts interactivos que causan que la terminal se cuelgue indefinidamente.
     </es>
   </Paragraph>
 </Callout>
@@ -229,6 +229,88 @@ learnmd sync kubernetes-essentials --non-interactive
 
 ---
 
+## Planned Authoring / Autoría planificada
+
+<Paragraph i18n="plan-intro">
+  <en>
+    A course can be planned in full first and written one lesson at a time, by the same agent or by another one. The plan is saved in `learnmd.json` under `plan`.
+
+    1. **Plan**: `learnmd plan` creates or updates the plan from a JSON file (`-` reads stdin).
+    2. **Next**: `learnmd next` returns the context needed to write the next lesson.
+    3. **Write**: `learnmd start` marks the lesson as draft while the agent writes it.
+    4. **Validate**: `learnmd validate` runs deterministic checks and exits with code 1 on errors.
+    5. **Done**: `learnmd done` validates again and marks the lesson ready. A summary is required.
+
+    Repeat from step 2 until `next` says nothing is left. `learnmd status` shows the progress of each course.
+  </en>
+  <es>
+    Un curso se puede planificar completo primero y escribir lección por lección, con el mismo agente o con otro. El plan se guarda en `learnmd.json`, en la clave `plan`.
+
+    1. **Plan**: `learnmd plan` crea o actualiza el plan desde un archivo JSON (`-` lee de stdin).
+    2. **Next**: `learnmd next` devuelve el contexto necesario para escribir la siguiente lección.
+    3. **Escribir**: `learnmd start` marca la lección como borrador mientras el agente la escribe.
+    4. **Validate**: `learnmd validate` ejecuta verificaciones deterministas y termina con código 1 si hay errores.
+    5. **Done**: `learnmd done` valida de nuevo y marca la lección como lista. Exige un resumen.
+
+    Repite desde el paso 2 hasta que `next` indique que no queda nada. `learnmd status` muestra el avance de cada curso.
+  </es>
+</Paragraph>
+
+```bash
+learnmd plan git-basics --file plan.json
+learnmd next git-basics
+learnmd start git-basics what-is-git
+# write courses/git-basics/lessons/what-is-git.mdx
+learnmd validate git-basics --lesson what-is-git
+learnmd done git-basics what-is-git --summary "What Git records" --term snapshot
+```
+
+```json
+{
+  "objective": "Learn Git",
+  "audience": "New developers",
+  "decisions": ["Use the command line"],
+  "glossary": { "commit": "A saved snapshot" },
+  "lessons": [
+    { "slug": "what-is-git", "title": "What is Git" },
+    { "slug": "commits", "title": "Commits", "dependsOn": ["what-is-git"] }
+  ]
+}
+```
+
+<Paragraph i18n="plan-resume">
+  <en>
+    **Why another agent can resume.** The state is in the project files, not in a chat. `next` picks a draft first, then the first planned lesson whose dependencies are ready. It returns:
+
+    - the course objective and audience
+    - the decisions and glossary that every lesson must respect
+    - the lesson to write, with its file path
+    - the summaries and key terms of the lessons already ready
+    - the titles of the lessons still to come
+    - a short authoring reference
+
+    So a new agent can continue without rereading the lessons already written.
+
+    These commands do not prompt for input, so they do not take `--non-interactive`. Add `--json` for machine-readable output.
+  </en>
+  <es>
+    **Por qué otro agente puede continuar.** El estado está en los archivos del proyecto, no en un chat. `next` elige primero un borrador y luego la primera lección planificada cuyas dependencias estén listas. Devuelve:
+
+    - el objetivo y el público del curso
+    - las decisiones y el glosario que toda lección debe respetar
+    - la lección por escribir, con la ruta de su archivo
+    - los resúmenes y términos clave de las lecciones ya listas
+    - los títulos de las lecciones que faltan
+    - una referencia corta de autoría
+
+    Así, un agente nuevo puede continuar sin releer las lecciones ya escritas.
+
+    Estos comandos no piden datos por teclado, así que no aceptan `--non-interactive`. Agrega `--json` para obtener una salida legible por máquina.
+  </es>
+</Paragraph>
+
+---
+
 ## Course Structure Reference
 
 <Paragraph i18n="structure-ref">
@@ -296,7 +378,7 @@ courses/
     2. **Use quizzes strategically**: Place them after key concepts, not after every paragraph
     3. **Add visual variety**: Mix videos, callouts, code blocks, and text
     4. **Always sync**: After creating or modifying files, run `learnmd sync <slug> --non-interactive`
-    5. **Non-interactive is mandatory**: Always append `--non-interactive` to all CLI commands
+    5. **Non-interactive is mandatory**: Append `--non-interactive` to `create`, `add` and `sync`
     6. **Bilingual content**: Use `<Title>` and `<Paragraph>` i18n wrappers for all text content
     7. **Descriptive frontmatter**: Always include `title`, `description`, and `duration` in lesson frontmatter
   </en>
@@ -305,7 +387,7 @@ courses/
     2. **Usa quizzes estratégicamente**: Colócalos después de conceptos clave, no después de cada párrafo
     3. **Agrega variedad visual**: Mezcla videos, callouts, bloques de código y texto
     4. **Siempre sincroniza**: Después de crear o modificar archivos, ejecuta `learnmd sync <slug> --non-interactive`
-    5. **No interactivo es obligatorio**: Siempre agrega `--non-interactive` a todos los comandos del CLI
+    5. **No interactivo es obligatorio**: Agrega `--non-interactive` a `create`, `add` y `sync`
     6. **Contenido bilingüe**: Usa wrappers i18n `<Title>` y `<Paragraph>` para todo el contenido de texto
     7. **Frontmatter descriptivo**: Siempre incluye `title`, `description` y `duration` en el frontmatter de las lecciones
   </es>

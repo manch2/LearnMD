@@ -1,4 +1,5 @@
 import React from 'react';
+import { primaryBar, primaryFill } from './themeClasses';
 
 export interface ProgressProps {
   value: number;
@@ -28,7 +29,7 @@ const sizeClasses = {
 };
 
 const variantClasses = {
-  default: 'bg-[rgb(var(--color-primary-500))]',
+  default: primaryBar,
   success: 'bg-[rgb(var(--success))]',
   warning: 'bg-[rgb(var(--warning))]',
   error: 'bg-[rgb(var(--error))]',
@@ -81,7 +82,7 @@ export function ProgressRing({
   const offset = circumference - (percentage / 100) * circumference;
 
   const variantColors = {
-    default: 'var(--color-primary-500)',
+    default: 'rgb(var(--color-primary-accent, var(--color-primary-500)))',
     success: 'rgb(var(--success))',
     warning: 'rgb(var(--warning))',
     error: 'rgb(var(--error))',
@@ -137,9 +138,9 @@ export function ProgressSteps({
               <div
                 className={`w-8 h-8 rounded-full flex items-center justify-center text-sm font-medium transition-colors ${
                   index < currentStep || step.completed
-                    ? 'bg-[rgb(var(--color-primary-500))] text-white'
+                    ? primaryFill
                     : index === currentStep
-                      ? 'bg-[rgb(var(--color-primary-500))] text-white ring-4 ring-[rgb(var(--color-primary-200))]'
+                      ? `${primaryFill} ring-4 ring-[rgb(var(--color-primary-200))]`
                       : 'bg-[rgb(var(--bg-tertiary))] text-[rgb(var(--text-muted))]'
                 }`}
               >
@@ -162,7 +163,7 @@ export function ProgressSteps({
               <div
                 className={`flex-1 h-0.5 mx-2 ${
                   index < currentStep
-                    ? 'bg-[rgb(var(--color-primary-500))]'
+                    ? primaryBar
                     : 'bg-[rgb(var(--bg-tertiary))]'
                 }`}
               />

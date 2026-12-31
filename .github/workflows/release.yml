@@ -82,17 +82,11 @@ jobs:
 
       - name: Publish packages
         run: |
-          for pkg in packages/*/; do
-            if [ -f "$pkg/package.json" ]; then
-              echo "Publishing $pkg"
-              cd "$pkg"
-              TAG_FLAG=""
-              if [[ "${GITHUB_REF_NAME}" == *"beta"* ]]; then
-                TAG_FLAG="--tag beta"
-              fi
-              pnpm publish --access public --no-git-checks $TAG_FLAG
-              cd ../..
-            fi
-          done
+          TAG_FLAG=""
+          if [[ "${GITHUB_REF_NAME}" == *"beta"* ]]; then
+            TAG_FLAG="--tag beta"
+          fi
+          # pnpm publishes in dependency order and skips versions that already exist
+          pnpm --filter "./packages/**" -r publish --access public --no-git-checks $TAG_FLAG
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

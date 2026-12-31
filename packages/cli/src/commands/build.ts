@@ -80,7 +80,7 @@ async function generateSearchIndex(outDir: string) {
         miniSearch.add({
           id: `${mod}/${lesson}`,
           title: data.title || 'Untitled',
-          content: html.replace(/<[^>]+>/g, ' '),
+          content: html.replace(/<[^<>]+>/g, ' '),
           lessonSlug: lesson.replace('.md', ''),
           moduleSlug: mod,
         });

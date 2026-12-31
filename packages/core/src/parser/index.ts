@@ -37,7 +37,7 @@ export function markdownToHtml(markdown: string): string {
  */
 export function extractSections(markdown: string): LessonSection[] {
   const sections: LessonSection[] = [];
-  const headingRegex = /^(#{1,6})\s+([^\s\n\r][^\n\r]*?)\s*$/gm;
+  const headingRegex = /^(#{1,6})[ \t]+(\S.*)/gm;
   let match;
 
   while ((match = headingRegex.exec(markdown)) !== null) {
@@ -62,7 +62,7 @@ export function extractSections(markdown: string): LessonSection[] {
  * Extract quiz from markdown content using custom syntax
  */
 export function extractQuiz(markdown: string, slug: string): Lesson['quiz'] {
-  const quizRegex = /<Quiz\s+question=["']([^"']*)["']\s+options=\{([^{}]*)\}\s+correct=\{([0-9]+)\}/g;
+  const quizRegex = /<Quiz\s+question=["']([^"']*)["']\s+options=\{([^{}]*)\}\s+correct=\{(\d+)\}/g;
   const questions: NonNullable<Lesson['quiz']>['questions'] = [];
   let match;
 
@@ -181,7 +181,7 @@ export function extractEmbeddedMedia(markdown: string): Array<{
   const media: Array<{ type: 'video' | 'image' | 'audio'; url: string; provider?: string }> = [];
 
   // Extract video embeds
-  const videoRegex = /<VideoEmbed\s+[^>]*?url=["']([^"']+)["'][^>]*>/g;
+  const videoRegex = /<VideoEmbed\s[^<>]*?\burl=["']([^"']+)["'][^>]*>/g;
   let match;
 
   const isDomain = (urlStr: string, domains: string[]): boolean => {

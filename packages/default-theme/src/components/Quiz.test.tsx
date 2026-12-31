@@ -36,11 +36,11 @@ describe('Quiz', () => {
     const submitBtn = screen.getByText('Submit Answer');
     fireEvent.click(submitBtn);
     
-    // The results view is shown immediately for the last question
     expect(onComplete).toHaveBeenCalledWith(expect.objectContaining({
       score: 100,
       passed: true
     }));
+    fireEvent.click(screen.getByText('Finish Quiz'));
     expect(screen.getByText('Congratulations!')).toBeDefined();
   });
 
@@ -50,6 +50,7 @@ describe('Quiz', () => {
     fireEvent.click(screen.getByText('2'));
     fireEvent.click(screen.getByText('Submit Answer'));
     
+    fireEvent.click(screen.getByText('Finish Quiz'));
     expect(screen.getByText('Congratulations!')).toBeDefined();
     expect(screen.getByText('100%')).toBeDefined();
   });
