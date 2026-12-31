@@ -5,6 +5,12 @@ import { runConformance, type ConformanceOptions, type ConformanceReport } from 
 import { CONTRACT_HEADER, CONTRACT_VERSION, type Capability, type ErrorCode } from './index';
 
 const SITE = 'https://site.example';
+
+/** The mistake under test: `site.example.evil.test` starts with the labels of `site.example`. */
+function sameFirstLabels(candidate: string, site: string): boolean {
+  const labels = new URL(candidate).hostname.split('.');
+  return new URL(site).hostname.split('.').every((label, i) => labels[i] === label);
+}
 const EVIL = 'https://evil.example';
 const BASE = 'https://api.example';
 
@@ -126,7 +132,7 @@ function backend(bug?: Bug, capabilities: Capability[] = ['session', 'access', '
       const allowed =
         bug === 'open-redirect' ||
         (bug === 'open-redirect-relative' && returnTo.startsWith('/')) ||
-        (bug === 'open-redirect-prefix' && returnTo.slice(0, SITE.length) === SITE) ||
+        (bug === 'open-redirect-prefix' && URL.canParse(returnTo) && sameFirstLabels(returnTo, SITE)) ||
         (URL.canParse(returnTo) && new URL(returnTo).origin === SITE);
       if (!allowed) return fail(400, 'bad-request');
       return json(302, undefined, { location: returnTo });
